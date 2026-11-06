@@ -212,6 +212,7 @@
     ripgrep
     starship
     nerd-fonts.jetbrains-mono
+    unzip
     # browsers
     vivaldi
     librewolf
