@@ -168,6 +168,8 @@
     fnm
     go
     yq #yaml, toml, xml processor
+    jq #jason
+    mr
     # wayland desktop stuff
     greetd
     swayidle
@@ -187,12 +189,14 @@
     wl-clip-persist
     cliphist
     wlsunset
+    kooha
     # sound and display controls
     brightnessctl
     pamixer
     pipewire
     pavucontrol
     # communication
+    aerc
     signal-desktop
     # terminal fluff and stuff
     zsh
