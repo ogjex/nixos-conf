@@ -64,11 +64,11 @@
         ]
       },
       "locked": {
-        "lastModified": 1793167539,
-        "narHash": "sha256-QH9TZwsW1a+m3wQjBC6Iz6QEMQDZ7TsckA8gEz6+L7Q=",
+        "lastModified": 1796211069,
+        "narHash": "sha256-FOMZbBW7gHSUJwADW4FS/5x7nCRCeAKuMfCZZBb9Wtw=",
         "owner": "mangowm",
         "repo": "mangobar",
-        "rev": "626644fb4b70fe40ba436b72e4b1c0a894ee0053",
+        "rev": "56b5468b1115eda2b9549d2fcec6a81c82359d74",
         "type": "github"
       },
       "original": {
@@ -88,11 +88,11 @@
         "scenefx": "scenefx"
       },
       "locked": {
-        "lastModified": 1793419150,
-        "narHash": "sha256-xVeMx/9r9aKC/aF9QyzOXCqGDkMF9yLiz4b6A6dwc7g=",
+        "lastModified": 1796528601,
+        "narHash": "sha256-LUmT8FF4QkRbGnKGQWU0X5ND0vgVdKaD8wMBBnH/5fM=",
         "owner": "mangowm",
         "repo": "mango",
-        "rev": "09828ec9af23eff9c54a64091ea11d763f322095",
+        "rev": "6ac624f4f09b906446530951816bbcc88032656a",
         "type": "github"
       },
       "original": {
