@@ -10,3 +10,7 @@ result-*
 
 # Ignore NixOS interactive test driver history
 **/.nixos-test-history
+
+# never commit decrypted secrets or private age keys
+*.dec.yaml
+keys.txt

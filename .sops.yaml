@@ -1,0 +1,38 @@
+# Who can decrypt what.
+#   admin  : your personal age key (age-keygen -o ~/.config/sops/age/keys.txt)
+#   hosts  : derived from each machine's SSH host key:
+#            ssh-keyscan -t ed25519 <host> | ssh-to-age
+#            (or on the host: ssh-to-age < /etc/ssh/ssh_host_ed25519_key.pub)
+# Replace every age1REPLACE... value, then run `sops updatekeys secrets/**/*.yaml`.
+keys:
+  - &admin_jex age1qy6zrre3mjmc8uep9zwh4jfftfvwe73zf287k8ekxd8q2wrkn4es3mtd9j
+  - &host_nix-desk-alpha age1sq5kdsfk98epktq4wgp2t6a2ettuqflmkqmer5t02w4p94qhn9xskd0rfz
+  - &host_nix-lap-x230-alpha age1glj8hvaakl5zm7zstlyqkg96tlqzmqg6ghqn7cg57cwc04y4mpksldecev
+  - &host_nix-lap-hp-alpha age1t40ycp0y0ug2ldjqcj9r8z3jqh7flu3krvlavxq0u334mrn99u4qj9ffq2
+
+creation_rules:
+  # every machine
+  - path_regex: secrets/common\.yaml$
+    key_groups:
+      - age: [*admin_jex, *host_nix-desk-alpha, *host_nix-lap-x230-alpha, *host_nix-lap-hp-alpha]
+
+  # laptops + desktops
+  - path_regex: secrets/workstations\.yaml$
+    key_groups:
+      - age: [*admin_jex, *host_nix-desk-alpha, *host_nix-lap-x230-alpha, *host_nix-lap-hp-alpha]
+
+  # servers
+  - path_regex: secrets/servers\.yaml$
+    key_groups:
+      - age: [*admin_jex]
+
+  # one file per host, readable only by that host (+ you)
+  - path_regex: secrets/hosts/nix-desk-alpha\.yaml$
+    key_groups:
+      - age: [*admin_jex, *host_nix-desk-alpha]
+  - path_regex: secrets/hosts/nix-lap-x230-alpha\.yaml$
+    key_groups:
+      - age: [*admin_jex, *host_nix-lap-x230-alpha]
+  - path_regex: secrets/hosts/nix-lap-hp-alpha\.yaml$
+    key_groups:
+      - age: [*admin_jex, *host_nix-lap-hp-alpha]

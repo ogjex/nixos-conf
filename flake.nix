@@ -1,46 +1,40 @@
 {
-	inputs = {
-		nixpkgs.url = "github:NixOS/nixpkgs/nixos-unstable";
-		mangowm = {
-			url = "github:mangowm/mango";
-			inputs.nixpkgs.follows = "nixpkgs";
-		};
-		mangobar = {
-			url = "github:mangowm/mangobar";
-			inputs.nixpkgs.follows = "nixpkgs";
-		};
-		nixvim = { 
-		    url = "github:nix-community/nixvim";
-	            inputs.nixpkgs.follows = "nixpkgs";
-		    # If you are not running an unstable channel of nixpkgs, select the corresponding branch of Nixvim.
-		    # url = "github:nix-community/nixvim/nixos-25.11";
-		};
-	};
+  description = "jex's NixOS fleet: dendritic flake-parts layout (laptops, desktops, servers)";
 
-	outputs = { nixpkgs, mangowm, mangobar, nixvim, ... } @ inputs: 
-	let
-		system = "x86_64-linux";
-		pkgs = import nixpkgs { inherit system; };
-		nvim = nixvim.legacyPackages.${system}.makeNixvimWithModule {
-		inherit pkgs;
-	};
-	in {
-		packages.${system}.default = nvim;
+  inputs = {
+    nixpkgs.url = "github:NixOS/nixpkgs/nixos-unstable";
 
-		checks.${system}.default = nixvim.lib.${system}.check.mkTestDerivationFromNvim {
-		inherit nvim;
-		name = "A nixvim configuration";
-		};
- 	
-		nixosConfigurations.nix-desk = nixpkgs.lib.nixosSystem {
-			specialArgs = { inherit inputs; user = "jex"; };
-			modules = [
-				./configuration.nix
-				# renaming mangowm to mango
-				inputs.mangowm.nixosModules.mango
-				inputs.nixvim.nixosModules.nixvim
-				# other imports
-			];
+    # dendritic plumbing
+    flake-parts = {
+      url = "github:hercules-ci/flake-parts";
+      inputs.nixpkgs-lib.follows = "nixpkgs";
+    };
+    import-tree.url = "github:vic/import-tree";
+
+    # secrets
+    sops-nix = {
+      url = "github:Mic92/sops-nix";
+      inputs.nixpkgs.follows = "nixpkgs";
+    };
+
+    # desktop / editor
+    mangowm = {
+      url = "github:mangowm/mango";
+      inputs.nixpkgs.follows = "nixpkgs";
+      inputs.flake-parts.follows = "flake-parts";
+    };
+    mangobar = {
+      url = "github:mangowm/mangobar";
+      inputs.nixpkgs.follows = "nixpkgs";
+    };
+    nixvim = {
+      url = "github:nix-community/nixvim";
+      inputs.nixpkgs.follows = "nixpkgs";
+      inputs.flake-parts.follows = "flake-parts";
     };
   };
+
+  # Dendritic pattern: every .nix file under ./modules is a flake-parts module.
+  # Files/dirs whose path contains "/_" are ignored by import-tree.
+  outputs = inputs: inputs.flake-parts.lib.mkFlake { inherit inputs; } (inputs.import-tree ./modules);
 }
