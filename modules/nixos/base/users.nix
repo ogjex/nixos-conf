@@ -12,6 +12,7 @@ in
         sopsFile = config.my.secrets.common;
         neededForUsers = true; # decrypted before users are created
       };
+      sops.secrets."users/root/hashedPassword".neededForUsers = true;
 
       # Declarative users: passwords can only be changed via sops.
       # Make sure the secret exists *before* the first switch or you will be locked out.
@@ -23,7 +24,7 @@ in
         hashedPasswordFile = config.sops.secrets."users/${user}/hashedPassword".path;
       };
 
-      # root has no password; use sudo from the main user.
-      users.users.root.hashedPassword = "!";
+      users.users.root.hashedPasswordFile =
+        config.sops.secrets."users/root/hashedPassword".path;
     };
 }
