@@ -5,7 +5,7 @@ let
 in
 {
   flake.modules.nixos.desktop-mango =
-    { pkgs, ... }:
+    { pkgs, config, ... }:
     {
       imports = [ inputs.mangowm.nixosModules.mango ];
 
@@ -17,7 +17,7 @@ in
         enable = true;
         settings = rec {
           initial_session = {
-            command = "${pkgs.mango}/bin/mango";
+            command = "${config.programs.mango.package}/bin/mango";
             inherit user;
           };
           default_session = initial_session;
