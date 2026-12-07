@@ -17,6 +17,9 @@ in
       sops.secrets."syncthing/key".owner = user;
 
       systemd.services.syncthing.environment.STNODEFAULTFOLDER = "true";
+      systemd.tmpfiles.rules = [
+        "d /home/${user}/.config 0755 ${user} users -"
+      ];
       services.syncthing = {
         enable = true;
         inherit user;

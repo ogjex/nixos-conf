@@ -4,6 +4,7 @@
   flake.modules.nixos.workstation = {
     imports = with config.flake.modules.nixos; [
       base
+      dotfiles
       desktop-mango
       plymouth
       audio
@@ -14,7 +15,7 @@
       k8s-tools
       ssh-client
       syncthing
-      nixvim
+#      nixvim
     ];
   };
 }

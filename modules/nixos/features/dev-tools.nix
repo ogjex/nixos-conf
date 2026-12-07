@@ -7,7 +7,6 @@ in
     { pkgs, ... }:
     {
       environment.systemPackages = with pkgs; [
-        chezmoi
         git-crypt
         gnupg
         gcc
