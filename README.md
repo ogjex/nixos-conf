@@ -118,3 +118,13 @@ add its age key to `.sops.yaml`, run `sops updatekeys`, then run `nixos-install`
 **Lock-out warning:** `users.mutableUsers = false`. If `users/jex/hashedPassword` is
 missing or the host can't decrypt `common.yaml`, you can't log in with a password. Test
 with `nixos-rebuild build` / `test` before you `switch`.
+
+
+### BACKLOG
+
+- fix potential secrets that are scrambled in secrets/workstations.yaml (edit on desktop)
+- add to .ssh the correct private and public keys
+- add to .ssh/config (preferably sopsed) the settings that all machines use
+- ensure to push newest laptop configuration to github
+- fix 1password so ssh keys can work correctly
+- make a myrepos module that git clones all repos and places them in /dev (ensure that all are using ssh cloning so git config is not completely wrong)
