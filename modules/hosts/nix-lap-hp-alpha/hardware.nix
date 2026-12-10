@@ -1,7 +1,7 @@
 # PLACEHOLDER: replace with the output of `nixos-generate-config --show-hardware-config`
 # on the laptop. Uses the same disk-label scheme as nix-desk so it evaluates as-is.
 {
-  flake.modules.nixos.host-nix-lap-hardware =
+  flake.modules.nixos.host-nix-lap-hp-alpha-hardware =
     { config, lib, modulesPath, ... }:
     {
       imports = [ (modulesPath + "/installer/scan/not-detected.nix") ];

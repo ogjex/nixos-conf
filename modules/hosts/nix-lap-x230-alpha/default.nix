@@ -1,10 +1,10 @@
-# nix-lap — laptop. Rename freely; the attribute name becomes the hostname.
+# nix-lap-x230-alpha — ThinkPad X230 laptop.
 { config, ... }:
 {
   configurations.nixos.nix-lap-x230-alpha.module = {
     imports = with config.flake.modules.nixos; [
       laptop
-      host-nix-lap-hardware
+      host-nix-lap-x230-alpha-hardware
     ];
 
     base.hibernation.device = "/dev/disk/by-label/NIXOS_SWAP";

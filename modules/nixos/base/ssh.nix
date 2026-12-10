@@ -19,7 +19,7 @@ in
         ];
         settings = {
           PermitRootLogin = "no";
-          PasswordAuthentication = lib.mkDefault true; # servers override to false
+          PasswordAuthentication = false; # keys only; authorized keys come from sops
           KbdInteractiveAuthentication = lib.mkDefault false;
         };
         # NixOS' own /etc/ssh/authorized_keys.d/%u stays valid, plus the sops one.

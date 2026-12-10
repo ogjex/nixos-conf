@@ -24,6 +24,11 @@ in
         enableSSHSupport = true;
       };
 
-      environment.variables.PATH = [ "/home/${user}/scripts" ];
+      # ~/scripts on PATH for the main user only. Putting a user-writable dir on
+      # everyone's PATH (root included) would let anything running as jex
+      # plant commands that root later executes.
+      environment.extraInit = ''
+        if [ "$USER" = "${user}" ]; then PATH="$HOME/scripts:$PATH"; fi
+      '';
     };
 }
