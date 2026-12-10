@@ -7,9 +7,7 @@
 
       boot.tmp.cleanOnBoot = true;                     # empty /tmp at boot
 
-      services.journald.extraConfig = ''
-        SystemMaxUse=500M
-      '';
+      services.journald.settings.Journal.SystemMaxUse = "500M";
 
       services.smartd.enable = lib.mkDefault true;     # disk health warnings in the journal
     };
