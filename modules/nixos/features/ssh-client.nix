@@ -1,21 +1,11 @@
 # Client-side SSH for workstations:
-#  * the user's private key is decrypted to /run/secrets (never into $HOME or the store)
-#  * a LAN "address book" (hostnames -> IPs, remote usernames) is rendered from sops
-#    and included into /etc/ssh/ssh_config, so `ssh nix-srv` just works.
-#
-# secrets/workstations.yaml:
-#   ssh:
-#     id_ed25519: |
-#       -----BEGIN OPENSSH PRIVATE KEY-----
-#       ...
-#   lan:
-#     nix-srv_ip: 192.168.x.y
-#     nix-srv_user: ...
-#     nix-desk_ip: ...
-#     nix-lap_ip: ...
+#  * per-host user key from secrets/hosts/<host>.yaml (ssh/id_ed25519 + ssh/id_ed25519_pub),
+#    linked into ~/.ssh for tools that only look there
+#  * LAN address book (host -> IP) from secrets/workstations.yaml, included in ssh_config
 { config, ... }:
 let
   user = config.flake.meta.owner.username;
+  lanHosts = [ "nix-desk-alpha" "nix-lap-x230-alpha" "nix-lap-hp-alpha" ];
 in
 {
   flake.modules.nixos.ssh-client =
@@ -23,39 +13,41 @@ in
     let
       ws = config.my.secrets.workstations;
       ph = config.sops.placeholder;
+      sec = config.sops.secrets;
     in
     {
       sops.secrets = {
+        # from the host's own file (defaultSopsFile)
         "ssh/id_ed25519" = {
-          sopsFile = ws;
           owner = user;
           mode = "0400";
         };
-        "lan/nix-srv_ip".sopsFile = ws;
-        "lan/nix-srv_user".sopsFile = ws;
-        "lan/nix-desk_ip".sopsFile = ws;
-        "lan/nix-lap_ip".sopsFile = ws;
-      };
+        "ssh/id_ed25519_pub" = {
+          owner = user;
+          mode = "0444";
+        };
+      }
+      // lib.genAttrs (map (h: "lan/${h}_ip") lanHosts) (_: { sopsFile = ws; });
 
       sops.templates."ssh_config-lan" = {
         mode = "0444";
-        content = ''
-          Host nix-srv
-            HostName ${ph."lan/nix-srv_ip"}
-            User ${ph."lan/nix-srv_user"}
-          Host nix-desk
-            HostName ${ph."lan/nix-desk_ip"}
-          Host nix-lap
-            HostName ${ph."lan/nix-lap_ip"}
-        '';
+        content = lib.concatMapStrings (h: ''
+          Host ${h}
+            HostName ${ph."lan/${h}_ip"}
+        '') lanHosts;
       };
 
       programs.ssh.extraConfig = ''
         Include ${config.sops.templates."ssh_config-lan".path}
 
         Match localuser ${user}
-          IdentityFile ${config.sops.secrets."ssh/id_ed25519".path}
-          IdentityFile ~/.ssh/id_ed25519
+          IdentityFile ${sec."ssh/id_ed25519".path}
       '';
+
+      systemd.tmpfiles.rules = [
+        "d  /home/${user}/.ssh                0700 ${user} users -"
+        "L+ /home/${user}/.ssh/id_ed25519     -    -       -     - ${sec."ssh/id_ed25519".path}"
+        "L+ /home/${user}/.ssh/id_ed25519.pub -    -       -     - ${sec."ssh/id_ed25519_pub".path}"
+      ];
     };
 }
