@@ -20,7 +20,7 @@
         options = [ "fmask=0077" "dmask=0077" ];
       };
       fileSystems."/home" =
-        { device = "/dev/disk/by-label/NIXOS-HOME";
+        { device = "/dev/disk/by-label/NIXOS_HOME";
           fsType = "ext4";
         };
 
