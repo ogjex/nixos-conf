@@ -3,6 +3,7 @@
 {
   flake.modules.nixos.workstation = {
     imports = with config.flake.modules.nixos; [
+      luks-lvm
       base
       dotfiles
       desktop-mango

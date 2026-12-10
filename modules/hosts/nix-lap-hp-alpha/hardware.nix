@@ -7,8 +7,6 @@
       imports = [ (modulesPath + "/installer/scan/not-detected.nix") ];
 
       boot.initrd.availableKernelModules = [ "nvme" "xhci_pci" "usb_storage" "sd_mod" ];
-      boot.initrd.kernelModules = [ "dm-snapshot" "cryptd" ];
-      boot.initrd.luks.devices."cryptroot".device = "/dev/disk/by-label/NIXOS_LUKS";
 
       fileSystems."/" = {
         device = "/dev/disk/by-label/NIXOS_ROOT";
