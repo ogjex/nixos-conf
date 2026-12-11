@@ -9,8 +9,8 @@ let
   devices = {
     nix-desk-alpha     = "J2JW6PP-SJE5YUJ-CLTXABA-6Y3CNDZ-WFHRWUL-BUFRM3I-TNGDKMU-SG3ODQL";
     nix-lap-x230-alpha = "AL36DVL-GDZN3AT-ZH7UWPX-KLY7HN4-JD53NSV-FXDATM4-UH3HBAC-G2KZWQC";
-    nix-lap-hp-alpha   = "CCCCCCC-...";
-    backup-vm          = "DDDDDDD-...";
+    nix-lap-hp-alpha   = "IZJ5G22-NC742JX-LHHM3MU-QHIAT3H-2EK3M6J-AZMLYXH-AZFNBUO-SECSQQG";
+    backup-vm          = "6F3VQIM-N4C6VI3-TH5CCJV-ZZUTQQ4-R6V6SMX-3SCRX2Y-PZOP4B3-JTNF5A2";
   };
 
   # folder id = path; the id must match on every device, including the VM
