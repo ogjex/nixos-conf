@@ -122,9 +122,11 @@ with `nixos-rebuild build` / `test` before you `switch`.
 
 ### BACKLOG
 
-- fix potential secrets that are scrambled in secrets/workstations.yaml (edit on desktop)
-- add to .ssh the correct private and public keys
 - add to .ssh/config (preferably sopsed) the settings that all machines use
-- ensure to push newest laptop configuration to github
-- fix 1password so ssh keys can work correctly
 - make a myrepos module that git clones all repos and places them in /dev (ensure that all are using ssh cloning so git config is not completely wrong)
+- set suspend-then-hibernate as default on laptops
+- add swaylock to suspend and after screen sleep
+- add screen sleep 
+- consider a partly implemented Home Manager for those parts that are nix only
+- update this readme
+- fix 1password so ssh keys can work correctly
