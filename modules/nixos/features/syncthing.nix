@@ -88,7 +88,7 @@ in
               type = "trashcan";
               params.cleanoutDays = "30";
             };
-          }) mine;
+          } // lib.optionalAttrs (f ? id) { inherit (f) id; }) mine;
         };
       };
     };
