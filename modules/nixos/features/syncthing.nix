@@ -8,9 +8,9 @@ let
 
   devices = {
     nix-desk-alpha     = "J2JW6PP-SJE5YUJ-CLTXABA-6Y3CNDZ-WFHRWUL-BUFRM3I-TNGDKMU-SG3ODQL";
-    nix-lap-x230-alpha = "BBBBBBB-...";
+    nix-lap-x230-alpha = "AL36DVL-GDZN3AT-ZH7UWPX-KLY7HN4-JD53NSV-FXDATM4-UH3HBAC-G2KZWQC";
     nix-lap-hp-alpha   = "CCCCCCC-...";
-    backup-vm          = "DDDDDDD-...";   # Debian VM, configured in its own GUI
+    backup-vm          = "DDDDDDD-...";
   };
 
   # folder id = path; the id must match on every device, including the VM
