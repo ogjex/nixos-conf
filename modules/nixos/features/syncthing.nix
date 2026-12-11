@@ -15,8 +15,12 @@ let
 
   # folder id = path; the id must match on every device, including the VM
   folders = {
-    documents = { path = "${home}/Documents"; };   # every machine, shared with everyone
+    documents = { 
+      id = "mpnej-u96pq";
+      path = "${home}/Documents"; 
+    };   # every machine, shared with everyone
     imgs = {
+      id = "q2yk7-mv3il";
       path = "${home}/imgs";
       hosts = [ "nix-desk-alpha" ];
       shareWith = [ "backup-vm" ];
@@ -50,6 +54,10 @@ in
 
       sops.secrets."syncthing/cert".owner = user; # host file
       sops.secrets."syncthing/key".owner = user;
+      sops.secrets."syncthing/guiPassword" = {
+        sopsFile = config.my.secrets.workstations;
+        owner = user;   # read by syncthing-init, which runs as you
+      };
 
       systemd.tmpfiles.rules = [ "d ${home}/.config 0755 ${user} users -" ];
       systemd.services.syncthing.environment.STNODEFAULTFOLDER = "true";
@@ -61,12 +69,16 @@ in
         configDir = "${home}/.config/syncthing";
         cert = config.sops.secrets."syncthing/cert".path;
         key = config.sops.secrets."syncthing/key".path;
-
+        guiPasswordFile = config.sops.secrets."syncthing/guiPassword".path;
         openDefaultPorts = true;
         overrideDevices = true;
         overrideFolders = true;
 
         settings = {
+          gui = {
+            user = user;
+            theme = "black";     # or "dark"
+          };
           options.urAccepted = -1;
           devices = lib.mapAttrs (_: id: { inherit id; }) peers;
           folders = lib.mapAttrs (_: f: {
