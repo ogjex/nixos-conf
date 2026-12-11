@@ -10,5 +10,7 @@
 
       networking.networkmanager.enable = lib.mkDefault true;
       powerManagement.cpuFreqGovernor = lib.mkDefault "performance";
+
+      my.idle.screenOffMinutes = lib.mkDefault 15;
     };
 }

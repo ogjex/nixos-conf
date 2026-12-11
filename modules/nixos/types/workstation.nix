@@ -16,6 +16,8 @@
       k8s-tools
       ssh-client
       syncthing
+      idle
+      myrepos
 #      nixvim
     ];
   };
