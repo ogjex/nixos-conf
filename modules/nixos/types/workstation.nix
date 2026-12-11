@@ -6,6 +6,7 @@
       luks-lvm
       base
       dotfiles
+      dark-mode
       desktop-mango
       plymouth
       audio
