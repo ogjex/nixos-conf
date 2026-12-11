@@ -1,36 +1,62 @@
-# Syncthing with a stable, per-host identity from sops (cert.pem/key.pem),
-# so reinstalling a machine keeps its device ID.
-#
-# secrets/hosts/<host>.yaml:
-#   syncthing:
-#     cert: |  (contents of cert.pem)
-#     key:  |  (contents of key.pem)
+# Syncthing mesh: every workstation syncs the folders below with every other
+# workstation and with the Debian backup VM. Device IDs are public (derived
+# from each cert), so they live here; certs/keys stay in sops.
 { config, ... }:
 let
   user = config.flake.meta.owner.username;
+  home = "/home/${user}";
+
+  devices = {
+    nix-desk-alpha     = "J2JW6PP-SJE5YUJ-CLTXABA-6Y3CNDZ-WFHRWUL-BUFRM3I-TNGDKMU-SG3ODQL";
+    nix-lap-x230-alpha = "BBBBBBB-...";
+    nix-lap-hp-alpha   = "CCCCCCC-...";
+    backup-vm          = "DDDDDDD-...";   # Debian VM, configured in its own GUI
+  };
+
+  # folder id = path; the id must match on every device, including the VM
+  folders = {
+    documents = "${home}/Documents";
+    pictures  = "${home}/Pictures";
+    scripts   = "${home}/scripts";
+  };
 in
 {
   flake.modules.nixos.syncthing =
-    { config, ... }:
+    { config, lib, ... }:
+    let
+      peers = lib.filterAttrs (n: _: n != config.networking.hostName) devices;
+    in
     {
-      sops.secrets."syncthing/cert".owner = user; # from the host file (defaultSopsFile)
+      sops.secrets."syncthing/cert".owner = user; # host file
       sops.secrets."syncthing/key".owner = user;
 
+      systemd.tmpfiles.rules = [ "d ${home}/.config 0755 ${user} users -" ];
       systemd.services.syncthing.environment.STNODEFAULTFOLDER = "true";
-      systemd.tmpfiles.rules = [
-        "d /home/${user}/.config 0755 ${user} users -"
-      ];
+
       services.syncthing = {
         enable = true;
         inherit user;
         group = "users";
-        configDir = "/home/${user}/.config/syncthing";
+        configDir = "${home}/.config/syncthing";
         cert = config.sops.secrets."syncthing/cert".path;
         key = config.sops.secrets."syncthing/key".path;
-        # Device IDs are derived from the *public* cert and are needed at eval time,
-        # so they can go straight into settings.devices when you are ready:
-        # overrideDevices = true;
-        # settings.devices."nix-srv".id = "XXXXXXX-...";
+
+        openDefaultPorts = true;   # 22000 tcp/udp + 21027 udp (LAN discovery); firewall is on
+        overrideDevices = true;    # the repo is the source of truth
+        overrideFolders = true;
+
+        settings = {
+          options.urAccepted = -1; # no usage reporting
+          devices = lib.mapAttrs (_: id: { inherit id; }) peers;
+          folders = lib.mapAttrs (_: path: {
+            inherit path;
+            devices = lib.attrNames peers;
+            versioning = {         # deleted/overwritten files kept 30 days locally
+              type = "trashcan";
+              params.cleanoutDays = "30";
+            };
+          }) folders;
+        };
       };
     };
 }
