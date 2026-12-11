@@ -15,18 +15,38 @@ let
 
   # folder id = path; the id must match on every device, including the VM
   folders = {
-    documents = "${home}/Documents";
-    pictures  = "${home}/Pictures";
-    scripts   = "${home}/scripts";
+    documents = { path = "${home}/Documents"; };   # every machine, shared with everyone
+    imgs = {
+      path = "${home}/imgs";
+      hosts = [ "nix-desk-alpha" ];
+      shareWith = [ "backup-vm" ];
+    };
+    pictures = {
+      path = "${home}/Pictures";
+      hosts = [ "nix-desk-alpha" ];
+      shareWith = [ "backup-vm" ];
+    };
+    zotero = {
+      path = "${home}/Zotero";
+      hosts = [ "nix-desk-alpha" ];
+      shareWith = [ "backup-vm", "nix-lap-x230-alpha" ];
+    # more desktop -> VM folders: copy the block above
   };
 in
 {
   flake.modules.nixos.syncthing =
     { config, lib, ... }:
     let
-      peers = lib.filterAttrs (n: _: n != config.networking.hostName) devices;
+      self = config.networking.hostName;
+      peers = lib.filterAttrs (n: _: n != self) devices;
+      mine = lib.filterAttrs (_: f: lib.elem self (f.hosts or (lib.attrNames devices))) folders;
     in
     {
+      assertions = lib.mapAttrsToList (n: f: {
+        assertion = lib.all (d: devices ? ${d}) (f.shareWith or [ ] ++ f.hosts or [ ]);
+        message = "syncthing folder '${n}': unknown device in hosts/shareWith";
+      }) folders;
+
       sops.secrets."syncthing/cert".owner = user; # host file
       sops.secrets."syncthing/key".owner = user;
 
@@ -41,21 +61,21 @@ in
         cert = config.sops.secrets."syncthing/cert".path;
         key = config.sops.secrets."syncthing/key".path;
 
-        openDefaultPorts = true;   # 22000 tcp/udp + 21027 udp (LAN discovery); firewall is on
-        overrideDevices = true;    # the repo is the source of truth
+        openDefaultPorts = true;
+        overrideDevices = true;
         overrideFolders = true;
 
         settings = {
-          options.urAccepted = -1; # no usage reporting
+          options.urAccepted = -1;
           devices = lib.mapAttrs (_: id: { inherit id; }) peers;
-          folders = lib.mapAttrs (_: path: {
-            inherit path;
-            devices = lib.attrNames peers;
-            versioning = {         # deleted/overwritten files kept 30 days locally
+          folders = lib.mapAttrs (_: f: {
+            inherit (f) path;
+            devices = lib.remove self (f.shareWith or (lib.attrNames peers));
+            versioning = {
               type = "trashcan";
               params.cleanoutDays = "30";
             };
-          }) folders;
+          }) mine;
         };
       };
     };
