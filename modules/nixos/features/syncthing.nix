@@ -32,8 +32,8 @@ let
     };
     zotero = {
       path = "${home}/Zotero";
-      hosts = [ "nix-desk-alpha" ];
-      shareWith = [ "backup-vm" "nix-lap-x230-alpha" ];
+      hosts = [ "nix-desk-alpha" "nix-lap-x230-alpha" ];
+      shareWith = [ "backup-vm" "nix-desk-alpha" "nix-lap-x230-alpha" ];
     };
     # more desktop -> VM folders: copy the block above
   };
