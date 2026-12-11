@@ -6,9 +6,20 @@ let
 in
 { 
   flake.modules.nixos.dotfiles =
-    { pkgs, ... }:
+    { config, pkgs, ... }:
     {
       environment.systemPackages = [ pkgs.chezmoi ];
+
+      sops.secrets."chezmoi/ageKey" = {
+        sopsFile = config.my.secrets.workstations;
+        owner = user;
+        mode = "0400";
+      };
+
+      systemd.tmpfiles.rules = [
+        "d  /home/${user}/.config/chezmoi         0700 ${user} users -"
+        "L+ /home/${user}/.config/chezmoi/key.txt -    -       -     - ${config.sops.secrets."chezmoi/ageKey".path}"
+      ];
 
       systemd.user.services.chezmoi-bootstrap = {
         description = "Initial chezmoi apply";

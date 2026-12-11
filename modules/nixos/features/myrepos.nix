@@ -8,21 +8,19 @@ let
 in
 {
   flake.modules.nixos.myrepos =
-    { config, pkgs, ... }:
+    { pkgs, ... }:
     {
       environment.systemPackages = [ pkgs.mr ];
-
-      sops.secrets.mrconfig = {
-        sopsFile = config.my.secrets.workstations;
-        owner = user;
-        mode = "0400";
-      };
 
       systemd.user.services.mr-checkout = {
         description = "Clone repositories listed in ~/.mrconfig";
         wantedBy = [ "default.target" ];
+        after = [ "chezmoi-bootstrap.service" ];
         path = with pkgs; [ mr git openssh coreutils ];
-        unitConfig.ConditionUser = user;
+        unitConfig = {
+          ConditionUser = user;
+          ConditionPathExists = "%h/.mrconfig";
+        };
         environment = {
           GIT_TERMINAL_PROMPT = "0";                   # never hang on a password prompt
           GIT_SSH_COMMAND = "ssh -o BatchMode=yes";
@@ -33,7 +31,6 @@ in
           RestartSec = 60;
         };
         script = ''
-          install -m 600 ${config.sops.secrets.mrconfig.path} "$HOME/.mrconfig"
           cd "$HOME"
           mr --jobs 4 checkout
         '';
