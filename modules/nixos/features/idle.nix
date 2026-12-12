@@ -22,6 +22,14 @@
           "after-resume" ''${wlopm} --on "*"''
         ];
 
+      # screens off now, back on at the first key/mouse input;
+      # laptops (lockOnScreenOff) lock first, desktops don't
+      screen-off = pkgs.writeShellScriptBin "screen-off" ''
+        exec ${pkgs.swayidle}/bin/swayidle -w \
+          timeout 1 '${lib.optionalString cfg.lockOnScreenOff "${lock} && "}${wlopm} --off "*"' \
+          resume '${wlopm} --on "*"; kill $PPID'
+      '';
+
       mango-idle = pkgs.writeShellScriptBin "mango-idle" ''
         exec ${pkgs.swayidle}/bin/swayidle ${lib.escapeShellArgs args}
       '';
@@ -39,7 +47,7 @@
       };
 
       config = {
-        environment.systemPackages = [ mango-idle pkgs.wlopm pkgs.swaylock ];
+        environment.systemPackages = [ screen-off mango-idle pkgs.wlopm pkgs.swaylock ];
         security.pam.services.swaylock = { };
 
         # mango runs `systemctl --user start mango-session.target` at startup, but only
