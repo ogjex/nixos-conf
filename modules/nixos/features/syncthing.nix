@@ -19,6 +19,9 @@ let
       id = "mpnej-u96pq";
       path = "${home}/Documents"; 
     };   # every machine, shared with everyone
+    backgrounds = {
+    path = "${home}/.config/backgrounds";
+    };
     imgs = {
       id = "q2yk7-mv3il";
       path = "${home}/imgs";
