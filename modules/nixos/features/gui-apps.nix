@@ -32,6 +32,7 @@ in
         swayimg
         fuzzel
         dunst
+        libnotify
       ];
       xdg.mime.defaultApplications = {
         "image/png" = "swayimg.desktop";
