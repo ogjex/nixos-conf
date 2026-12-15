@@ -35,6 +35,7 @@ in
         slurp
         satty
         wlogout
+        fuzzel
         wmenu
         xdg-desktop-portal-wlr
         wev

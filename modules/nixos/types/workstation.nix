@@ -12,6 +12,7 @@
       audio
       fonts
       gui-apps
+      notifications
       dev-tools
       containers
       k8s-tools
