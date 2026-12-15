@@ -21,7 +21,7 @@ in
       services.pcscd.enable = true; # smartcards / yubikey
       programs.gnupg.agent = {
         enable = true;
-        enableSSHSupport = true;
+        enableSSHSupport = false; # SSH goes to the password manager's agent (meta.sshAgentSocket)
       };
 
       # ~/scripts on PATH for the main user only. Putting a user-writable dir on

@@ -1,13 +1,14 @@
 # myrepos (mr). ~/.mrconfig comes from chezmoi (encrypted in the dotfiles repo).
 #
-# Cloning uses your own passphrase-protected keys from the 1Password SSH agent,
-# so it can only happen while you are there. It therefore starts when the agent's
-# socket appears (1Password running with its SSH agent on), not at boot or login:
-# 1Password asks you to approve, missing repos are cloned, existing ones are left
-# alone. Once per login; run `mr checkout` yourself any time.
+# Cloning uses your own passphrase-protected keys from the password manager's SSH
+# agent (meta.sshAgentSocket), so it can only happen while you are there. It starts
+# when the agent's socket appears (manager running with its SSH agent on), not at
+# boot or login: the manager asks you to approve, missing repos are cloned, existing
+# ones are left alone. Once per login; run `mr checkout` yourself any time.
 { config, ... }:
 let
   user = config.flake.meta.owner.username;
+  agentSock = "%h/${config.flake.meta.sshAgentSocket}";
 in
 {
   flake.modules.nixos.myrepos =
@@ -23,10 +24,10 @@ in
       # };
 
       systemd.user.paths.mr-checkout = {
-        description = "Clone repos once the 1Password SSH agent is up";
+        description = "Clone repos once the password manager's SSH agent is up";
         wantedBy = [ "default.target" ];
         unitConfig.ConditionUser = user;
-        pathConfig.PathExists = "%h/.1password/agent.sock";
+        pathConfig.PathExists = agentSock;
       };
 
       systemd.user.services.mr-checkout = {
@@ -37,9 +38,9 @@ in
           ConditionPathExists = "%h/.mrconfig";
         };
         environment = {
-          SSH_AUTH_SOCK = "%h/.1password/agent.sock";
+          SSH_AUTH_SOCK = agentSock;
           GIT_TERMINAL_PROMPT = "0";
-          # BatchMode: never ask in a terminal (1Password still asks in its own window);
+          # BatchMode: never ask in a terminal (the manager still asks in its own window);
           # ConnectTimeout: an unreachable server fails in 10 s instead of ~2 min
           GIT_SSH_COMMAND = "ssh -o BatchMode=yes -o ConnectTimeout=10";
         };

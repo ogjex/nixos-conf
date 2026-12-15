@@ -1,12 +1,14 @@
 # Client-side SSH for workstations:
-#  * private keys live in 1Password (its SSH agent, set in ~/.ssh/config via chezmoi);
+#  * private keys live in the password manager's SSH agent (1Password or Bitwarden);
 #    only this machine's PUBLIC key comes from sops, linked to ~/.ssh/id_ed25519.pub.
+#    The agent socket is meta.sshAgentSocket (modules/flake/meta.nix).
 #    `IdentityFile <pub>` + `IdentitiesOnly` makes SSH ask the agent for exactly that
 #    key, instead of offering every 1Password key ("Too many authentication failures").
 #  * LAN address book (host -> IP) from secrets/workstations.yaml, included in ssh_config
 { config, ... }:
 let
   user = config.flake.meta.owner.username;
+  agentSock = config.flake.meta.sshAgentSocket;
   lanHosts = [ "nix-desk-alpha" "nix-lap-x230-alpha" "nix-lap-hp-alpha" ];
 in
 {
@@ -39,8 +41,14 @@ in
         Include ${config.sops.templates."ssh_config-lan".path}
 
         Match localuser ${user}
+          IdentityAgent ~/${agentSock}
           IdentityFile ${sec."ssh/id_ed25519_pub".path}
           IdentitiesOnly yes
+      '';
+
+      # ssh-add & friends talk to the same agent as ssh (main user only)
+      environment.extraInit = ''
+        if [ "$USER" = "${user}" ]; then export SSH_AUTH_SOCK="$HOME/${agentSock}"; fi
       '';
 
       systemd.tmpfiles.rules = [

@@ -17,5 +17,10 @@
     owner.username = "jex";
     repo = "github:ogjex/nixos-conf";
     timeZone = "Europe/Copenhagen";
+    # SSH agent of the password manager, relative to $HOME. The only line to change
+    # when switching managers:
+    #   1Password: ".1password/agent.sock"
+    #   Bitwarden / Vaultwarden (desktop app, not Flatpak): ".bitwarden-ssh-agent.sock"
+    sshAgentSocket = ".bitwarden-ssh-agent.sock";
   };
 }
