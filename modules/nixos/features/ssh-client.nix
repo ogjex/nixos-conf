@@ -1,6 +1,8 @@
 # Client-side SSH for workstations:
-#  * per-host user key from secrets/hosts/<host>.yaml (ssh/id_ed25519 + ssh/id_ed25519_pub),
-#    linked into ~/.ssh for tools that only look there
+#  * private keys live in 1Password (its SSH agent, set in ~/.ssh/config via chezmoi);
+#    only this machine's PUBLIC key comes from sops, linked to ~/.ssh/id_ed25519.pub.
+#    `IdentityFile <pub>` + `IdentitiesOnly` makes SSH ask the agent for exactly that
+#    key, instead of offering every 1Password key ("Too many authentication failures").
 #  * LAN address book (host -> IP) from secrets/workstations.yaml, included in ssh_config
 { config, ... }:
 let
@@ -18,10 +20,6 @@ in
     {
       sops.secrets = {
         # from the host's own file (defaultSopsFile)
-        "ssh/id_ed25519" = {
-          owner = user;
-          mode = "0400";
-        };
         "ssh/id_ed25519_pub" = {
           owner = user;
           mode = "0444";
@@ -41,12 +39,12 @@ in
         Include ${config.sops.templates."ssh_config-lan".path}
 
         Match localuser ${user}
-          IdentityFile ${sec."ssh/id_ed25519".path}
+          IdentityFile ${sec."ssh/id_ed25519_pub".path}
+          IdentitiesOnly yes
       '';
 
       systemd.tmpfiles.rules = [
         "d  /home/${user}/.ssh                0700 ${user} users -"
-        "L+ /home/${user}/.ssh/id_ed25519     -    -       -     - ${sec."ssh/id_ed25519".path}"
         "L+ /home/${user}/.ssh/id_ed25519.pub -    -       -     - ${sec."ssh/id_ed25519_pub".path}"
       ];
     };
