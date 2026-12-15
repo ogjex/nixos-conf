@@ -21,6 +21,7 @@
     # when switching managers:
     #   1Password: ".1password/agent.sock"
     #   Bitwarden / Vaultwarden (desktop app, not Flatpak): ".bitwarden-ssh-agent.sock"
-    sshAgentSocket = ".bitwarden-ssh-agent.sock";
+    #sshAgentSocket = ".bitwarden-ssh-agent.sock";
+    sshAgentSocket = ".1password/agent.sock";
   };
 }
