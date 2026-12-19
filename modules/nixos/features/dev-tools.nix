@@ -15,6 +15,14 @@ in
         fnm
         go
         sshpass
+        ruff
+        pyright
+        yamllint
+        ansible-lint
+        opentofu
+        tflint
+        shellcheck
+        shfmt
         libtelnet
       ];
 
