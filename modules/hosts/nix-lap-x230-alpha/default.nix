@@ -3,6 +3,7 @@
 {
   configurations.nixos.nix-lap-x230-alpha.module = {
     imports = with config.flake.modules.nixos; [
+      luks-lvm
       laptop
       host-nix-lap-x230-alpha-hardware
     ];

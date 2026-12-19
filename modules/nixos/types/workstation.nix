@@ -2,8 +2,10 @@
 { config, ... }:
 {
   flake.modules.nixos.workstation = {
+    # The disk layout is chosen per host, not here:
+    #   luks-lvm         machines installed by hand (LVM-on-LUKS guide, disk labels)
+    #   disk-workstation machines installed with disko / nixos-anywhere
     imports = with config.flake.modules.nixos; [
-      luks-lvm
       base
       dotfiles
       dark-mode

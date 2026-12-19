@@ -3,6 +3,7 @@
 {
   configurations.nixos.nix-desk-alpha.module = {
     imports = with config.flake.modules.nixos; [
+      luks-lvm
       desktop
       host-nix-desk-hardware
     ];

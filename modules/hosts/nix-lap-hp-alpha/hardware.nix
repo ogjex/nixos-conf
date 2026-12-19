@@ -1,26 +1,15 @@
-# PLACEHOLDER: replace with the output of `nixos-generate-config --show-hardware-config`
-# on the laptop. Uses the same disk-label scheme as nix-desk so it evaluates as-is.
+# Disks come from disko (disk-workstation). The rest of the hardware config is written
+# by nixos-anywhere into _hardware-configuration.nix (the "_" keeps import-tree from
+# loading it as a flake-parts module); it's imported here once it exists.
 {
   flake.modules.nixos.host-nix-lap-hp-alpha-hardware =
-    { config, lib, modulesPath, ... }:
+    { lib, modulesPath, ... }:
     {
-      imports = [ (modulesPath + "/installer/scan/not-detected.nix") ];
-
-      boot.initrd.availableKernelModules = [ "nvme" "xhci_pci" "usb_storage" "sd_mod" ];
-
-      fileSystems."/" = {
-        device = "/dev/disk/by-label/NIXOS_ROOT";
-        fsType = "ext4";
-      };
-      fileSystems."/boot" = {
-        device = "/dev/disk/by-label/NIXOS_BOOT";
-        fsType = "vfat";
-        options = [ "fmask=0077" "dmask=0077" ];
-      };
-      swapDevices = [ { device = "/dev/disk/by-label/NIXOS_SWAP"; } ];
+      imports =
+        [ (modulesPath + "/installer/scan/not-detected.nix") ]
+        ++ lib.optional (builtins.pathExists ./_hardware-configuration.nix) ./_hardware-configuration.nix;
 
       nixpkgs.hostPlatform = lib.mkDefault "x86_64-linux";
       hardware.enableRedistributableFirmware = true;
-      hardware.cpu.intel.updateMicrocode = lib.mkDefault config.hardware.enableRedistributableFirmware;
     };
 }

@@ -11,6 +11,12 @@
     };
     import-tree.url = "github:vic/import-tree";
 
+    # declarative disk layouts (used by nixos-anywhere for one-command installs)
+    disko = {
+      url = "github:nix-community/disko";
+      inputs.nixpkgs.follows = "nixpkgs";
+    };
+
     # secrets
     sops-nix = {
       url = "github:Mic92/sops-nix";
