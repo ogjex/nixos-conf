@@ -8,6 +8,7 @@
         wifi
         tlp
         hibernation
+        battery
       ];
 
       # Laptops hibernate by default; host only needs to set base.hibernation.device.
