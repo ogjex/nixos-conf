@@ -6,6 +6,7 @@
       imports = with config.flake.modules.nixos; [
         workstation
         hibernation # available, off unless the host enables it
+        optical-ripping
       ];
 
       networking.networkmanager.enable = lib.mkDefault true;
