@@ -12,7 +12,10 @@ in
       users.users.${user}.extraGroups = [ "cdrom" ];
 
       environment.systemPackages = with pkgs; [
-        makemkv # unfree; allowUnfree is set in base/nix.nix
+         # makemkv: disabled for now. nixpkgs' 2.0.0 source hash no longer matches
+        # the tarball makemkv.com currently serves. Re-enable
+        # once nixpkgs is updated; until then rip inside the distrobox.
+        # makemkv
         mkvtoolnix
         mediainfo
       ];
