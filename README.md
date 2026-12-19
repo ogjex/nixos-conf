@@ -26,11 +26,12 @@ host key, at boot.
 5. [Adding packages](#adding-packages)
 6. [Network, firewall and DNS](#network-firewall-and-dns)
 7. [Secrets](#secrets)
-8. [Adding a new machine](#adding-a-new-machine)
-9. [Syncthing: machines and folders](#syncthing-machines-and-folders)
-10. [First-time setup (fork / new admin)](#first-time-setup-fork--new-admin)
-11. [Gotchas](#gotchas)
-12. [Backlog](#backlog)
+8. [SSH keys and the password manager](#ssh-keys-and-the-password-manager)
+9. [Adding a new machine](#adding-a-new-machine) (disko + nixos-anywhere, by hand, [servers](#servers))
+10. [Syncthing: machines and folders](#syncthing-machines-and-folders)
+11. [First-time setup (fork / new admin)](#first-time-setup-fork--new-admin)
+12. [Gotchas](#gotchas)
+13. [Backlog](#backlog)
 
 ---
 
@@ -57,29 +58,40 @@ modules/
     secrets/sops.nix         sops-nix wiring + my.secrets.* paths (part of "base")
     features/                one aspect per file
     types/                   workstation, laptop, desktop, server
+    disko/                   disk layouts for installs with disko / nixos-anywhere
   hosts/<host>/
-    default.nix              what the host is: type + host options
-    hardware.nix             aspect host-<…>-hardware (disks, kernel modules, CPU)
+    default.nix              what the host is: type + disk layout + host options
+    hardware.nix             aspect host-<…>-hardware (kernel modules, CPU; disks if hand-installed)
+    _hardware-configuration.nix   generated at install time (disko hosts), imported by hardware.nix
   hosts/_nix-srv/            "_" prefix = ignored by import-tree (parked template)
 ```
 
 ## How the pieces fit
 
 ```
-host nix-lap-x230-alpha
- └─ laptop ──────────── wifi, tlp, hibernation (1 h), idle (10 min + lock)
-     └─ workstation ─── luks-lvm, base, dotfiles, desktop-mango, plymouth, audio, fonts,
-                        gui-apps, dev-tools, containers, k8s-tools, ssh-client,
-                        syncthing, idle, myrepos
+host nix-lap-hp-alpha
+ ├─ disk-workstation ── disko: ESP | LUKS → LVM (swap | root | home)
+ └─ laptop ──────────── wifi, tlp, battery, hibernation (1 h), idle (10 min + lock)
+     └─ workstation ─── base, dotfiles, dark-mode, desktop-mango, plymouth, audio, fonts,
+                        gui-apps, notifications, dev-tools, containers, k8s-tools,
+                        ssh-client, syncthing, idle, myrepos
          └─ base ────── nix, boot, locale, users, ssh, git, cli, maintenance, sops
 ```
 
 | type        | adds                                                                                          |
 |-------------|-----------------------------------------------------------------------------------------------|
 | workstation | everything you sit in front of (list above)                                                   |
-| laptop      | Wi-Fi profiles from sops, TLP, lid/power key → suspend-then-hibernate after 1 h, screen off + lock after 10 min |
-| desktop     | NetworkManager, performance governor, screen off after 15 min, hibernation available (host enables it) |
+| laptop      | Wi-Fi profiles from sops, TLP, lid → suspend-then-hibernate after 1 h, screen off + lock after 10 min, battery warnings at 25 % / 15 % and hibernate at 10 % |
+| desktop     | NetworkManager, performance governor, screen off after 15 min, hibernation available (host enables it), optical ripping |
 | server      | containers, static IP from sops, Tailscale, firewall (22 only), fail2ban, nightly reboot window |
+
+**The disk layout is chosen per host**, not by the type:
+
+| disk module        | for                                             | layout                                                      |
+|--------------------|-------------------------------------------------|-------------------------------------------------------------|
+| `luks-lvm`         | machines partitioned by hand (nix-desk-alpha, nix-lap-x230-alpha) | finds the partitions by label (`NIXOS_*`)      |
+| `disk-workstation` | laptops/desktops installed with disko           | ESP 1G, LUKS `cryptroot` → LVM `lvmroot`: swap, root, home (rest) |
+| `disk-server`      | servers and k3s nodes installed with disko      | ESP 1G, root; optionally root 49G + LVM for Longhorn        |
 
 Two rules explain almost everything:
 
@@ -105,7 +117,8 @@ If you fork this repo, here's what to keep and what to replace.
 | `base/nix.nix`, `boot.nix`, `maintenance.nix` | flakes, GC, store optimisation, boot entry limit, journald cap, smartd, fstrim |
 | `base/users.nix`, `base/ssh.nix`, `base/git.nix` | declarative users with sops passwords, key-only sshd, git identity from sops |
 | `types/*`                                 | the laptop/desktop/server split                               |
-| `features/hibernation.nix`, `tlp.nix`, `luks-lvm.nix`, `static-network.nix`, `tailscale.nix`, `idle.nix`, `myrepos.nix` | generic; `idle.nix` assumes a wlroots compositor, `luks-lvm.nix` assumes the disk labels below |
+| `features/hibernation.nix`, `tlp.nix`, `battery.nix`, `notifications.nix`, `luks-lvm.nix`, `static-network.nix`, `tailscale.nix`, `idle.nix`, `myrepos.nix` | generic; `idle.nix` assumes a wlroots compositor, `luks-lvm.nix` assumes the disk labels below |
+| `modules/nixos/disko/*`                   | disk layouts for one-command installs; sizes set per host     |
 | `features/wifi.nix`, `ssh-client.nix`, `syncthing.nix` | reusable patterns; the network names, LAN hosts, device IDs and folders inside are personal |
 | `secrets/_examples/*`                     | templates for every secret file                               |
 
@@ -113,11 +126,12 @@ If you fork this repo, here's what to keep and what to replace.
 
 | what                                    | where                                                       |
 |-----------------------------------------|-------------------------------------------------------------|
-| username, repo URL, time zone           | `modules/flake/meta.nix`                                    |
+| username, repo URL, time zone, SSH agent socket of the password manager | `modules/flake/meta.nix`         |
 | Danish locale + `dk` keyboard           | `base/locale.nix`                                           |
-| dotfiles repo (chezmoi)                 | `features/dotfiles.nix` (`repo = …`)                        |
+| dotfiles repo (chezmoi)                 | `features/dotfiles.nix` (`httpsRepo`, `sshRepo`)            |
+| Forgejo host key                        | `features/myrepos.nix`                                      |
 | desktop: mango, mangobar, greetd autologin | `features/desktop-mango.nix`, inputs in `flake.nix`      |
-| app choices (Vivaldi, 1Password, TeX, k8s tools, …) | `features/gui-apps.nix`, `dev-tools.nix`, `k8s-tools.nix` |
+| app choices (Vivaldi, 1Password, TeX, k8s tools, MakeMKV, …) | `features/gui-apps.nix`, `dev-tools.nix`, `k8s-tools.nix`, `optical-ripping.nix` |
 | Wi-Fi network names (`home`, `work`)    | `features/wifi.nix` (`networks = …`)                        |
 | LAN host list for `ssh <host>`          | `features/ssh-client.nix` (`lanHosts = …`)                  |
 | Syncthing device IDs and folders        | `features/syncthing.nix`                                    |
@@ -249,16 +263,16 @@ You edit secrets with your **admin** age key (`~/.config/sops/age/keys.txt`), wh
 | file                     | readable by                  | contains                                                                 |
 |--------------------------|------------------------------|--------------------------------------------------------------------------|
 | `common.yaml`            | admin + every host           | `users/jex/hashedPassword`, `git/name`, `git/email`, `ssh/authorizedKeys` |
-| `workstations.yaml`      | admin + laptops/desktops     | `wifi/*`, `lan/<host>_ip`, `syncthing/guiPassword`, `mrconfig`           |
+| `workstations.yaml`      | admin + laptops/desktops     | `wifi/*`, `lan/<host>_ip`, `syncthing/guiPassword`, `chezmoi/ageKey`     |
 | `servers.yaml`           | admin + servers              | `tailscale/authKey`                                                      |
-| `hosts/<host>.yaml`      | admin + that host            | `users/root/hashedPassword`, `ssh/id_ed25519`, `ssh/id_ed25519_pub`, `syncthing/cert`, `syncthing/key` (workstations); `net/*` (servers) |
+| `hosts/<host>.yaml`      | admin + that host            | `users/root/hashedPassword`, `ssh/id_ed25519_pub` (public only), `syncthing/cert`, `syncthing/key` (workstations); `net/*` (servers) |
 
 Templates showing the exact shape of each file are in `secrets/_examples/`.
 
 Rules of thumb:
 
 - **Make password hashes** with `mkpasswd -m yescrypt` and wrap them in single quotes in YAML.
-- **Multi-line values** (keys, certs, `mrconfig`) use `key: |`, with every line indented
+- **Multi-line values** (certs, keys) use `key: |`, with every line indented
   the same. In vim, `:r <file>` inserts a file, and `>` indents a selection.
 - **Check before committing.** `grep -L '^sops:' secrets/*.yaml secrets/hosts/*.yaml`
   must print nothing.
@@ -267,26 +281,54 @@ Rules of thumb:
 - **Back these up in the password manager:** every host's SSH host key and the admin
   age key. With them, a machine can be reinstalled without touching `.sops.yaml`.
 
+## SSH keys and the password manager
+
+Private user keys never touch the disk: each machine has its own passphrase-protected key
+as an **SSH Key item in 1Password**, served by 1Password's SSH agent.
+
+- **Agent socket:** `sshAgentSocket` in `modules/flake/meta.nix` (`.1password/agent.sock`).
+  The SSH config (`IdentityAgent`), `SSH_AUTH_SOCK` and the `mr` clone trigger all follow
+  it. Switching to Bitwarden/Vaultwarden = change it to `.bitwarden-ssh-agent.sock`.
+  Don't set `IdentityAgent` in `~/.ssh/config` as well.
+- **Which key:** the host file holds only the machine's **public** key
+  (`ssh/id_ed25519_pub`), linked to `~/.ssh/id_ed25519.pub`. SSH is told
+  `IdentityFile <that .pub>` + `IdentitiesOnly yes`, so it asks the agent for exactly that key.
+  The value must be **one plain line**, `ssh-ed25519 AAAA… comment`, with nothing in front.
+  Otherwise SSH silently can't read it (`ssh -v` shows `identity file … type -1`).
+- **Register each machine's public key** on GitHub, in Forgejo, and in
+  `secrets/common.yaml` → `ssh/authorizedKeys` (who may log in to your machines).
+- **First login on a new machine** needs no key: chezmoi clones the public dotfiles repo
+  over HTTPS and then switches its remote to SSH. `mr` clones your repos only once the
+  password manager's agent socket appears (1Password started, SSH agent on), and
+  1Password asks you to approve.
+- **Host keys** (`/etc/ssh/ssh_host_ed25519_key`) are something else: they only decrypt
+  sops secrets. Keep a copy of each in 1Password as a secure note, not as an SSH Key
+  item, so the agent never offers them.
+
 ## Adding a new machine
 
-Example: a new laptop `nix-lap-new`. Desktop is the same with `desktop` as its type.
+New machines are installed with **disko + nixos-anywhere**, in one command from the
+desktop. disko partitions and formats the disk from the host's config, and nixos-anywhere
+copies the host key over and installs. The example is a laptop `nix-lap-new`; for a
+desktop use `desktop` as its type, and for servers see [Servers](#servers).
 
 ### Files to change
 
 | # | file                                              | change                                                                 |
 |---|---------------------------------------------------|------------------------------------------------------------------------|
-| 1 | `modules/hosts/nix-lap-new/default.nix`           | new: type, hardware aspect, hibernation device, `system.stateVersion`   |
-| 2 | `modules/hosts/nix-lap-new/hardware.nix`          | new: output of `nixos-generate-config`, wrapped as an aspect           |
-| 3 | `.sops.yaml`                                      | add `&host_nix-lap-new`, add it to the `common` and `workstations` rules, add a `hosts/nix-lap-new` rule |
-| 4 | `secrets/hosts/nix-lap-new.yaml`                  | new, from `_examples/hosts/workstation-host.yaml`                       |
-| 5 | `secrets/common.yaml`                             | add the new user SSH public key to `ssh/authorizedKeys`                |
-| 6 | `modules/nixos/features/ssh-client.nix` + `secrets/workstations.yaml` | add to `lanHosts`, add `lan/nix-lap-new_ip`  |
-| 7 | `modules/nixos/features/syncthing.nix`            | add its device ID to `devices` (see [Syncthing](#syncthing-machines-and-folders)) |
+| 1 | `modules/hosts/nix-lap-new/default.nix`           | new: type, `disk-workstation`, `my.disk.*`, `system.stateVersion`       |
+| 2 | `modules/hosts/nix-lap-new/hardware.nix`          | new: small wrapper that imports `_hardware-configuration.nix`           |
+| 3 | `modules/hosts/nix-lap-new/_hardware-configuration.nix` | generated from the installer (step 3 of the install)              |
+| 4 | `.sops.yaml`                                      | add `&host_nix-lap-new`, add it to the `common` and `workstations` rules, add a `hosts/nix-lap-new` rule |
+| 5 | `secrets/hosts/nix-lap-new.yaml`                  | new, from `_examples/hosts/workstation-host.yaml`                       |
+| 6 | `secrets/common.yaml`                             | add the machine's public SSH key to `ssh/authorizedKeys`               |
+| 7 | `features/ssh-client.nix` + `secrets/workstations.yaml` | add to `lanHosts`, add `lan/nix-lap-new_ip`                      |
+| 8 | `features/syncthing.nix`                          | add its device ID to `devices` (see [Syncthing](#syncthing-machines-and-folders)) |
 
 The attribute name in `configurations.nixos.<name>` **is** the hostname, and it must
 match the secrets filename `secrets/hosts/<name>.yaml`.
 
-### 1–2. Host files
+### Host files
 
 ```nix
 # modules/hosts/nix-lap-new/default.nix
@@ -295,10 +337,19 @@ match the secrets filename `secrets/hosts/<name>.yaml`.
   configurations.nixos.nix-lap-new.module = {
     imports = with config.flake.modules.nixos; [
       laptop
+      disk-workstation
       host-nix-lap-new-hardware
     ];
-    base.hibernation.device = "/dev/disk/by-label/NIXOS_SWAP";
-    system.stateVersion = "26.05";   # the NixOS release it was FIRST installed with; never change later
+
+    my.disk = {
+      device = "/dev/nvme0n1";      # check with lsblk in the installer
+      # disk >= 512 GB: defaults (root 100G, swap 64G)
+      # disk <  512 GB:
+      # rootSize = "80G";
+      # swapSize = "16G";           # = installed RAM, so hibernation fits
+    };
+
+    system.stateVersion = "26.11";  # the NixOS release it was FIRST installed with; never change later
   };
 }
 ```
@@ -307,26 +358,33 @@ match the secrets filename `secrets/hosts/<name>.yaml`.
 # modules/hosts/nix-lap-new/hardware.nix
 {
   flake.modules.nixos.host-nix-lap-new-hardware =
-    { config, lib, modulesPath, ... }:
+    { lib, modulesPath, ... }:
     {
-      imports = [ (modulesPath + "/installer/scan/not-detected.nix") ];
-      # paste the generated lines (availableKernelModules, fileSystems, swapDevices,
-      # microcode). Leave out the LUKS lines; luks-lvm.nix provides them.
+      imports =
+        [ (modulesPath + "/installer/scan/not-detected.nix") ]
+        ++ lib.optional (builtins.pathExists ./_hardware-configuration.nix) ./_hardware-configuration.nix;
+      nixpkgs.hostPlatform = lib.mkDefault "x86_64-linux";
+      hardware.enableRedistributableFirmware = true;
     };
 }
 ```
 
-### 3–7. Keys and secrets (on the desktop)
+The `_` in `_hardware-configuration.nix` keeps import-tree from loading the generated file
+as a flake-parts module. `hardware.nix` imports it once it exists.
+
+### Keys and secrets (on the desktop)
 
 ```bash
 nix develop
+d=$(mktemp -d); mkdir -p "$d/etc/ssh"
 
-# host key: generate now, store both halves in the password manager
-d=$(mktemp -d); ssh-keygen -t ed25519 -N "" -C "root@nix-lap-new" -f "$d/host"
-ssh-to-age < "$d/host.pub"                 # -> .sops.yaml as &host_nix-lap-new
+# host key, laid out the way nixos-anywhere copies it (--extra-files "$d")
+ssh-keygen -t ed25519 -N "" -C "root@nix-lap-new" -f "$d/etc/ssh/ssh_host_ed25519_key"
+ssh-to-age < "$d/etc/ssh/ssh_host_ed25519_key.pub"   # -> .sops.yaml as &host_nix-lap-new
+# save both host-key files in 1Password (secure note)
 
-# user key for this machine (store in password manager, add .pub to GitHub)
-ssh-keygen -t ed25519 -C "jex@nix-lap-new" -f "$d/user"
+# user key: in 1Password, New Item -> SSH Key -> Generate, name "nix-lap-new";
+# copy its public key (one line) for the steps below
 
 # syncthing identity (prints the Device ID)
 nix-shell -p syncthing --run "syncthing generate --home=$d/st"
@@ -334,57 +392,110 @@ nix-shell -p syncthing --run "syncthing generate --home=$d/st"
 # secrets file from the template, then fill it in
 cp secrets/_examples/hosts/workstation-host.yaml secrets/hosts/nix-lap-new.yaml
 sops -e -i secrets/hosts/nix-lap-new.yaml
-sops secrets/hosts/nix-lap-new.yaml        # root hash, ssh/id_ed25519(+_pub), syncthing cert/key
+sops secrets/hosts/nix-lap-new.yaml          # root hash, ssh/id_ed25519_pub, syncthing cert/key
 sops updatekeys secrets/common.yaml secrets/workstations.yaml   # let the new host read them
-sops secrets/common.yaml                   # add the user .pub to ssh/authorizedKeys
-sops secrets/workstations.yaml             # add lan/nix-lap-new_ip
-
-shred -u "$d"/host "$d"/user "$d"/st/*.pem   # after saving them in the password manager
-git add -A
-nix eval .#nixosConfigurations.nix-lap-new.config.system.build.toplevel.drvPath
-git commit -m "Add nix-lap-new" && git push
+sops secrets/common.yaml                     # add the public key to ssh/authorizedKeys
+sops secrets/workstations.yaml               # add lan/nix-lap-new_ip
+shred -u "$d"/st/*.pem
 ```
 
-`hardware.nix` can only be filled in from the installer (step 2 below). Commit a
-placeholder first, or do this whole section after step 2.
+Add the public key on GitHub and in Forgejo too. Keep `$d` with the host key for the install.
 
-### Install (on the new machine, from the NixOS ISO)
+### Install with nixos-anywhere
 
-1. **Partition** following the LVM-on-LUKS guide, with **exactly** these labels:
-   `NIXOS_LUKS`, `NIXOS_BOOT`, `NIXOS_ROOT`, `NIXOS_HOME`, `NIXOS_SWAP`, VG `lvmroot`.
-   Mount everything under `/mnt`, then run `swapon`.
-2. **Hardware config:** from the desktop, run
-   `ssh nixos@<ip> 'sudo nixos-generate-config --root /mnt --show-hardware-config'`.
-   Set a password with `passwd` on the ISO first, and add
-   `-o PubkeyAuthentication=no -o UserKnownHostsFile=/dev/null` if SSH refuses.
-   Paste the output into `hardware.nix`, then commit and push.
-3. **Host key:** put it into `/mnt/etc/ssh/ssh_host_ed25519_key` (+ `.pub`), with
-   `chmod 600` on the private half. Pasting it over SSH from the desktop with
-   `sudo tee` works.
-4. **Install** straight from GitHub; no clone needed:
+1. **Boot the NixOS ISO** on the new machine, set a password with `passwd`, and note
+   the IP (`ip -br a`) and the disk name (`lsblk`). Put the disk name in `my.disk.device`.
+2. **Give the installer your SSH key** (from the desktop), so nixos-anywhere can log in
+   with 1Password:
    ```bash
-   export NIX_CONFIG="experimental-features = nix-command flakes"
-   sudo -E nixos-install --root /mnt --no-root-passwd --flake github:ogjex/nixos-conf#nix-lap-new
+   ssh-copy-id -i ~/.ssh/id_ed25519.pub nixos@<ip>
    ```
-   Any `sops` errors at the end mean the host key doesn't match `.sops.yaml`. Fix that
-   before rebooting, or you can't log in.
-5. **Unmount and reboot:**
+3. **Generate the hardware config.** Add it to git **before** installing, because flakes
+   don't see untracked files:
    ```bash
-   umount -R /mnt; swapoff -a; vgchange -a n lvmroot; cryptsetup close cryptroot; reboot
+   ssh nixos@<ip> 'sudo nixos-generate-config --no-filesystems --show-hardware-config' \
+     > modules/hosts/nix-lap-new/_hardware-configuration.nix
+   git add -A
+   nix eval .#nixosConfigurations.nix-lap-new.config.system.build.toplevel.drvPath
+   ```
+4. **Install.** This wipes the disk, partitions it, copies the host key and installs:
+   ```bash
+   read -rs pw && printf '%s' "$pw" > /tmp/disk.key; unset pw     # LUKS passphrase
+   nix run github:nix-community/nixos-anywhere -- \
+     --flake .#nix-lap-new --target-host nixos@<ip> \
+     --extra-files "$d" --disk-encryption-keys /tmp/disk.key /tmp/disk.key
+   shred -u /tmp/disk.key "$d"/etc/ssh/*; rm -rf "$d"
+   ```
+   The passphrase file is only used to format the disk. At boot you type the passphrase.
+5. **Commit and push:**
+   ```bash
+   git commit -m "Add nix-lap-new" && git push
    ```
 
-On first login, chezmoi applies the dotfiles, `mr` clones the repos, and Syncthing starts.
+After the reboot: unlock the disk, mango starts, chezmoi applies the dotfiles. Start
+1Password and turn on its SSH agent (Settings → Developer); `mr` then clones your repos.
 Clone this repo with `git clone https://github.com/ogjex/nixos-conf ~/nixos`, then
-`git remote set-url --push origin git@github.com:ogjex/nixos-conf.git`, so pull works
-without a key and push uses SSH.
+`git remote set-url --push origin git@github.com:ogjex/nixos-conf.git`.
 
-### Servers (later)
+### Without disko (by hand)
 
-Rename `modules/hosts/_nix-srv` (remove the `_`) and use `server-host.yaml` as the
-template; it holds `net/*` instead of Syncthing. Add the host to the `servers` rule in
-`.sops.yaml` and create `secrets/servers.yaml` from its template. For the Debian VMs,
-[nixos-anywhere](https://github.com/nix-community/nixos-anywhere) (+ disko) can replace
-steps 1–5 with one command from the desktop.
+The older route, used for nix-desk-alpha and nix-lap-x230-alpha. Partition with the
+[LVM-on-LUKS guide](https://jadarma.github.io/blog/posts/2024/08/installing-nixos-with-flakes-and-lvm-on-luks/),
+using exactly the labels `NIXOS_LUKS`, `NIXOS_BOOT`, `NIXOS_ROOT`, `NIXOS_HOME`, `NIXOS_SWAP`
+and VG `lvmroot`. Import `luks-lvm` instead of `disk-workstation`, and put the full
+`nixos-generate-config --root /mnt --show-hardware-config` output (minus the LUKS lines)
+into `hardware.nix`. Restore the host key to `/mnt/etc/ssh/`, then run:
+
+```bash
+export NIX_CONFIG="experimental-features = nix-command flakes"
+sudo -E nixos-install --root /mnt --no-root-passwd --flake github:ogjex/nixos-conf#<host>
+```
+
+### Servers
+
+Servers use `disk-server`: no encryption, so they boot unattended, and no swap.
+
+| layout              | host settings                                                | result |
+|---------------------|--------------------------------------------------------------|--------|
+| small (50 GB)       | `my.disk.device = "/dev/sda";`                               | ESP 1G, root on the rest |
+| Longhorn, 1 disk    | `my.disk = { device = "/dev/sda"; longhorn.enable = true; };` | ESP 1G, root 49G, LVM → `/var/lib/longhorn` |
+| Longhorn, 2 disks   | `+ longhorn.extraDevice = "/dev/sdb";`                       | + second disk → `/var/lib/longhorn-2` |
+
+Each Longhorn path is a separate Longhorn disk: add `/var/lib/longhorn-2` as a disk in the
+Longhorn UI. The LVM underneath allows growing a volume later
+(`lvextend -l +100%FREE …` + `resize2fs`).
+
+```nix
+configurations.nixos.k3s-w-new.module = {
+  imports = with config.flake.modules.nixos; [ server disk-server host-k3s-w-new-hardware ];
+  my.disk = { device = "/dev/sda"; longhorn.enable = true; };
+  my.staticNetwork.interface = "en*";
+  system.stateVersion = "26.11";
+};
+```
+
+For servers, also:
+
+- use `_examples/hosts/server-host.yaml`, which holds `net/*` instead of Syncthing
+- add the host to the `servers` rule in `.sops.yaml`
+- create `secrets/servers.yaml` from its template once
+
+`_nix-srv` (with the `_`) is a parked example.
+
+**Replacing a Debian VM:** nixos-anywhere can install over a running Linux via SSH. It
+boots a temporary installer in memory (kexec), so no ISO is needed; the VM needs about
+1.5 GB RAM for that step. The hardware config is generated after that boot, so start with
+an empty, git-tracked placeholder that nixos-anywhere overwrites (a tracked file's
+current contents are what the flake sees):
+
+```bash
+f=modules/hosts/<host>/_hardware-configuration.nix
+echo '{ }' > "$f" && git add "$f"
+nix run github:nix-community/nixos-anywhere -- \
+  --flake .#<host> --target-host root@<vm> --extra-files "$d" \
+  --generate-hardware-config nixos-generate-config "$f"
+git add -A && git commit -m "Add <host>" && git push
+```
 
 ## Syncthing: machines and folders
 
@@ -463,8 +574,11 @@ age-keygen -y ~/.config/sops/age/keys.txt          # -> .sops.yaml as &admin_<yo
   `users/jex/hashedPassword` (common) or `users/root/hashedPassword` (host file), there's
   no working password. Test with `nixos-rebuild test` and a login on Ctrl+Alt+F3 before
   `switch`.
-- **Fresh installs need the host key in `/mnt/etc/ssh` before first boot.** Otherwise
-  NixOS generates a new key and nothing decrypts.
+- **Fresh installs need the host key before first boot:** `--extra-files` with
+  nixos-anywhere, or `/mnt/etc/ssh` by hand. Otherwise NixOS generates a new key and
+  nothing decrypts.
+- **Generated files must be in git before building:** a new `_hardware-configuration.nix`
+  that isn't `git add`ed is invisible to the flake, and the install silently lacks it.
 - **`sops` on a laptop fails** with "failed to get the data key". That's expected: the
   admin key is only on the desktop.
 - **Root-owned `~/.config` or `~/.ssh`** comes from tmpfiles creating parent folders. The
@@ -475,14 +589,23 @@ age-keygen -y ~/.config/sops/age/keys.txt          # -> .sops.yaml as &admin_<yo
   them from mango (keybind/autostart) instead.
 - **`wl-copy < file.pem`** may label the clipboard as a certificate, not text. Use
   `wl-copy --type text/plain`.
+- **`Permission denied (publickey)` with "UNPROTECTED PRIVATE KEY FILE":** the agent
+  doesn't have the key named in `ssh/id_ed25519_pub`. That means 1Password isn't running,
+  its SSH agent is off, or the public key line in the host file is wrong. Check with
+  `ssh -v -T git@github.com 2>&1 | grep -iE 'identity file|will attempt'`.
+- **A rebuild hangs at "reloading user units":** a user service is still starting.
+  `systemctl --user list-jobs` shows which one.
 
 ## Backlog
 
-- [ ] fix 1Password SSH agent integration so keys from 1Password work for SSH/git
 - [ ] consider Home Manager for the Nix-only parts (chezmoi keeps the rest; never both for one file)
-- [ ] disko + nixos-anywhere for one-command installs (laptops and the Debian VMs)
+- [ ] install nix-lap-hp-alpha with nixos-anywhere (first disko install)
+- [ ] migrate the Debian VMs / k3s nodes (disk-server)
+- [ ] Forgejo host key in `features/myrepos.nix` (once the firewall lets laptops through)
 - [ ] scheduled `nix flake update` (e.g. GitHub Action) so auto-upgrade pulls security fixes
-- [ ] real `hardware.nix` for nix-lap-hp-alpha (still a placeholder)
 - [ ] `pictures` Syncthing folder: set `id` if it already exists on the backup VM
 - [ ] DNS policy (see [DNS](#network-firewall-and-dns))
 - [x] myrepos module, suspend-then-hibernate on laptops, swaylock + screen sleep, shared ssh config
+- [x] 1Password SSH agent for git, one setting for the agent socket
+- [x] disko layouts for workstations and servers
+- [x] battery warnings + hibernate on laptops, notifications
