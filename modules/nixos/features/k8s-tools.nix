@@ -10,6 +10,7 @@
         kubernetes-helm
         fluxcd
         fluxcd-operator
+        kustomize
         istioctl
         talosctl
         cri-tools
