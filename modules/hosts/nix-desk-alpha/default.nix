@@ -8,6 +8,7 @@
       host-nix-desk-hardware
     ];
 
+    my.ripping.nfsExport = "truenas.lab.mrph.dk:/mnt/storage-pve-nas/media/video";   # SERVER:PATH from step 1
     base.hibernation = {
       enable = true;
       device = "/dev/disk/by-label/NIXOS_SWAP";
