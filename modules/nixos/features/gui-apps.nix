@@ -23,6 +23,7 @@ in
         librewolf
         chromium
         libreoffice
+        vlc
         pdftk
         pandoc
         plantuml
@@ -30,7 +31,6 @@ in
         texliveFull
         leaf-markdown-viewer
         vifm
-        vimv
         highlight
         dislocker
         ntfs3g

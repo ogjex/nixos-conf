@@ -24,6 +24,7 @@
         starship
         zsh
         unzip
+        vimv
         yq
         jq
       ];
