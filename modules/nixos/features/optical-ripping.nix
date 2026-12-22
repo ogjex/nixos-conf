@@ -1,23 +1,169 @@
-# Blu-ray / UHD ripping with MakeMKV (desktops).
+# Disc ripping with MakeMKV (desktops), plus `rip-movie`:
+#   scan disc -> guess the title -> confirm it on TMDB -> rip the main feature
+#   -> file it as  <mediaDir>/movies/Title (Year) [tmdbid-N]/Title (Year) [tmdbid-N].mkv
+#
+# Hosts set where the Jellyfin library lives, e.g. in hosts/nix-desk-alpha:
+#   my.ripping.nfsExport = "nas.lan:/export/media";   # mounted on demand at mediaDir
+#
+# TMDB token (free account -> Settings -> API -> "API Read Access Token"):
+#   install -Dm600 /dev/stdin ~/.config/rip-movie/tmdb-token   # paste, Ctrl-D
 { config, ... }:
 let
   user = config.flake.meta.owner.username;
 in
 {
   flake.modules.nixos.optical-ripping =
-    { pkgs, ... }:
-    {
-      # MakeMKV talks to the drive through the SCSI generic device /dev/sgX.
-      boot.kernelModules = [ "sg" ];
-      users.users.${user}.extraGroups = [ "cdrom" ];
+    { config, lib, pkgs, ... }:
+    let
+      cfg = config.my.ripping;
 
-      environment.systemPackages = with pkgs; [
-         # makemkv: disabled for now. nixpkgs' 2.0.0 source hash no longer matches
-        # the tarball makemkv.com currently serves. Re-enable
-        # once nixpkgs is updated; until then rip inside the distrobox.
-        # makemkv
-        mkvtoolnix
-        mediainfo
-      ];
+      rip-movie = pkgs.writeShellApplication {
+        name = "rip-movie";
+        runtimeInputs = with pkgs; [
+          makemkv curl jq fzf rsync util-linux coreutils gnused gnugrep gawk findutils
+        ];
+        text = ''
+          usage() {
+            echo "usage: rip-movie [-t TITLE_ID] [search words...]"
+            echo "  no words: guess the name from the disc; -t: rip that title instead of the longest"
+          }
+          title_id=""
+          while getopts "t:h" opt; do
+            case "$opt" in
+              t) title_id="$OPTARG" ;;
+              *) usage; exit 0 ;;
+            esac
+          done
+          shift $((OPTIND - 1))
+
+          token_file="$HOME/.config/rip-movie/tmdb-token"
+          [ -r "$token_file" ] || { echo "Missing TMDB token in $token_file (see optical-ripping.nix)"; exit 1; }
+          token="$(tr -d '[:space:]' < "$token_file")"
+
+          library="${cfg.mediaDir}/movies"
+          staging="${cfg.stagingDir}"
+          mkdir -p "$staging"
+          mkdir -p "$library" || { echo "Library $library not reachable (NFS down?)"; exit 1; }
+
+          # 1. scan the disc
+          echo "Scanning disc (takes ~30 s)..."
+          info="$(makemkvcon -r --cache=1 info disc:0 2>/dev/null || true)"
+          disc_name="$(grep '^CINFO:2,0,' <<<"$info" | sed -E 's/^CINFO:2,0,"(.*)"$/\1/' || true)"
+          [ -n "$disc_name" ] || { echo "No readable disc in the drive."; exit 1; }
+
+          # titles with duration: "<id> <seconds> <h:mm:ss>"
+          titles="$(grep -E '^TINFO:[0-9]+,9,0,' <<<"$info" \
+            | sed -E 's/^TINFO:([0-9]+),9,0,"(([0-9]+):([0-9]+):([0-9]+))"$/\1 \3 \4 \5 \2/' \
+            | awk '{ print $1, $2*3600 + $3*60 + $4, $5 }' || true)"
+          echo "Disc: $disc_name"
+          echo "Titles of 20 min or more:"
+          awk '$2 >= 1200 { printf "  title %s  %s\n", $1, $3 }' <<<"$titles"
+          if [ -z "$title_id" ]; then
+            title_id="$(sort -k2,2nr <<<"$titles" | head -1 | cut -d' ' -f1)"
+          fi
+          echo "Will rip title $title_id (use -t N for another)."
+
+          # 2. find the movie on TMDB
+          if [ $# -gt 0 ]; then
+            query="$*"
+          else
+            # DUNE_2021_DISC1_WS -> "dune 2021"
+            query="$(tr '_.' '  ' <<<"$disc_name" | tr '[:upper:]' '[:lower:]' \
+              | sed -E 's/\b(disc|disk|d)[ ]?[0-9]+\b//g; s/\b(ws|fs|16x9|4x3|pal|ntsc|r[0-9]|dvd|bluray|bd|se|ce|widescreen|fullscreen|special edition)\b//g; s/ +/ /g; s/^ //; s/ $//')"
+          fi
+
+          pick=""
+          while [ -z "$pick" ]; do
+            year=""
+            if [[ "$query" =~ ^(.*)\ ((19|20)[0-9]{2})$ ]]; then
+              query="''${BASH_REMATCH[1]}"; year="''${BASH_REMATCH[2]}"
+            fi
+            echo "Searching TMDB for: $query''${year:+ ($year)}"
+            results="$(curl -fsSG https://api.themoviedb.org/3/search/movie \
+                -H "Authorization: Bearer $token" \
+                --data-urlencode "query=$query" \
+                ''${year:+--data-urlencode "year=$year"} \
+              | jq -r '.results[:10][]
+                  | ((.release_date // "")[0:4]) as $y
+                  | (if $y == "" then "\(.title) [tmdbid-\(.id)]"
+                     else "\(.title) (\($y)) [tmdbid-\(.id)]" end)')" \
+              || { echo "TMDB request failed (token?)"; exit 1; }
+            if [ -n "$results" ]; then
+              pick="$(fzf --height=15 --reverse --prompt="Movie> " \
+                        --header="Enter = use this   Esc = search with other words" <<<"$results" || true)"
+            else
+              echo "No matches."
+            fi
+            if [ -z "$pick" ]; then
+              read -rp "Search TMDB for (add the year at the end if you know it): " query
+              [ -n "$query" ] || exit 1
+            fi
+          done
+
+          # make it a safe file name: "Star Wars: A New Hope" -> "Star Wars - A New Hope"
+          name="$(sed -e 's#: # - #g' -e 's#[/\\:*?"<>|]##g' <<<"$pick")"
+          dest_dir="$library/$name"
+          dest="$dest_dir/$name.mkv"
+          [ ! -e "$dest" ] || { echo "Already in the library: $dest"; exit 1; }
+
+          # 3. rip
+          work="$(mktemp -d "$staging/rip.XXXXXX")"
+          echo "Ripping title $title_id -> $work"
+          makemkvcon --noscan mkv disc:0 "$title_id" "$work"
+          src="$(find "$work" -maxdepth 1 -name '*.mkv' -printf '%s %p\n' | sort -nr | head -1 | cut -d' ' -f2-)"
+          [ -n "$src" ] || { echo "MakeMKV produced no file; leaving $work for inspection."; exit 1; }
+
+          # 4. file it
+          mkdir -p "$dest_dir"
+          rsync -a --info=progress2 --chmod=D755,F644 --remove-source-files "$src" "$dest"
+          rm -rf "$work"
+          eject /dev/sr0 || true
+          echo "Done: $dest"
+          echo "Jellyfin picks it up at the next library scan (or: Dashboard > Libraries > Scan)."
+        '';
+      };
+    in
+    {
+      options.my.ripping = {
+        nfsExport = lib.mkOption {
+          type = lib.types.nullOr lib.types.str;
+          default = null;
+          example = "nas.lan:/export/media";
+          description = "NFS export holding the Jellyfin library; mounted on demand at mediaDir.";
+        };
+        mediaDir = lib.mkOption {
+          type = lib.types.str;
+          default = "/mnt/media";
+          description = "Library root; rip-movie writes to <mediaDir>/movies.";
+        };
+        stagingDir = lib.mkOption {
+          type = lib.types.str;
+          default = "/home/${user}/rips";
+          description = "Local scratch space for rips before they are moved to the library.";
+        };
+      };
+
+      config = {
+        # MakeMKV talks to the drive through the SCSI generic device /dev/sgX.
+        boot.kernelModules = [ "sg" ];
+        users.users.${user}.extraGroups = [ "cdrom" ];
+
+        environment.systemPackages = with pkgs; [
+          makemkv # unfree; allowUnfree is set in base/nix.nix
+          mkvtoolnix
+          mediainfo
+          rip-movie
+        ];
+
+        fileSystems = lib.mkIf (cfg.nfsExport != null) {
+          ${cfg.mediaDir} = {
+            device = cfg.nfsExport;
+            fsType = "nfs";
+            options = [ "nfsvers=4.2" "x-systemd.automount" "noauto" "x-systemd.idle-timeout=600" "_netdev" ];
+          };
+        };
+
+        systemd.tmpfiles.rules = [ "d ${cfg.stagingDir} 0755 ${user} users -" ];
+      };
     };
 }
