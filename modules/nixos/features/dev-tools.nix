@@ -9,7 +9,7 @@ in
       environment.systemPackages = with pkgs; [
         betterleaks
         git-crypt
-        git-commit
+        pre-commit
         gnupg
         gcc
         cmake
