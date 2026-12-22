@@ -1,12 +1,15 @@
 # Disc ripping with MakeMKV (desktops), plus `rip-movie`:
-#   scan disc -> guess the title -> confirm it on TMDB -> rip the main feature
+#   rip-movie            guess the title from the disc label, confirm it on TMDB, rip
+#   rip-movie waterworld 1995   look it up on TMDB first, then scan and rip
+#   rip-movie -l zeitgeist      lookup only: print the folder name, no disc needed
+#   Rips the main feature (longest title, or -t N)
 #   -> file it as  <mediaDir>/movies/Title (Year) [tmdbid-N]/Title (Year) [tmdbid-N].mkv
 #
 # Hosts set where the Jellyfin library lives, e.g. in hosts/nix-desk-alpha:
 #   my.ripping.nfsExport = "nas.lan:/export/media";   # mounted on demand at mediaDir
 #
 # TMDB token (free account -> Settings -> API -> "API Read Access Token"):
-#   install -Dm600 /dev/stdin ~/.config/rip-movie/tmdb-token   # paste, Ctrl-D
+#   put it in ~/.config/rip-movie/tmdb-token (chmod 600)
 { config, ... }:
 let
   user = config.flake.meta.owner.username;
@@ -24,17 +27,23 @@ in
         ];
         text = ''
           usage() {
-            echo "usage: rip-movie [-t TITLE_ID] [search words...]"
-            echo "  no words: guess the name from the disc; -t: rip that title instead of the longest"
+            echo "usage: rip-movie [-t TITLE_ID] [-l] [search words...]"
+            echo "  no words : guess the name from the disc label"
+            echo "  words    : look up TMDB first, then scan and rip the disc"
+            echo "  -l       : lookup only, print the Jellyfin folder name (no disc needed)"
+            echo "  -t N     : rip title N instead of the longest"
           }
           title_id=""
-          while getopts "t:h" opt; do
+          lookup_only=""
+          while getopts "t:lh" opt; do
             case "$opt" in
               t) title_id="$OPTARG" ;;
+              l) lookup_only=1 ;;
               *) usage; exit 0 ;;
             esac
           done
           shift $((OPTIND - 1))
+          [ -z "$lookup_only" ] || [ $# -gt 0 ] || { echo "-l needs search words"; exit 1; }
 
           token_file="$HOME/.config/rip-movie/tmdb-token"
           [ -r "$token_file" ] || { echo "Missing TMDB token in $token_file (see optical-ripping.nix)"; exit 1; }
@@ -42,69 +51,82 @@ in
 
           library="${cfg.mediaDir}/movies"
           staging="${cfg.stagingDir}"
+
+          # Read the disc: sets disc_name and titles ("<id> <seconds> <h:mm:ss>" per line)
+          scan_disc() {
+            echo "Scanning disc (takes ~30 s)..."
+            info="$(makemkvcon -r --cache=1 info disc:0 2>/dev/null || true)"
+            disc_name="$(grep '^CINFO:2,0,' <<<"$info" | sed -E 's/^CINFO:2,0,"(.*)"$/\1/' || true)"
+            [ -n "$disc_name" ] || { echo "No readable disc in the drive."; exit 1; }
+            titles="$(grep -E '^TINFO:[0-9]+,9,0,' <<<"$info" \
+              | sed -E 's/^TINFO:([0-9]+),9,0,"(([0-9]+):([0-9]+):([0-9]+))"$/\1 \3 \4 \5 \2/' \
+              | awk '{ print $1, $2*3600 + $3*60 + $4, $5 }' || true)"
+          }
+
+          # Ask TMDB about $query until a movie is picked: sets name ("Title (Year) [tmdbid-N]")
+          lookup() {
+            local pick="" year results
+            while [ -z "$pick" ]; do
+              year=""
+              if [[ "$query" =~ ^(.*)\ ((19|20)[0-9]{2})$ ]]; then
+                query="''${BASH_REMATCH[1]}"; year="''${BASH_REMATCH[2]}"
+              fi
+              echo "Searching TMDB for: $query''${year:+ ($year)}"
+              results="$(curl -fsSG https://api.themoviedb.org/3/search/movie \
+                  -H "Authorization: Bearer $token" \
+                  --data-urlencode "query=$query" \
+                  ''${year:+--data-urlencode "year=$year"} \
+                | jq -r '.results[:10][]
+                    | ((.release_date // "")[0:4]) as $y
+                    | (if $y == "" then "\(.title) [tmdbid-\(.id)]"
+                       else "\(.title) (\($y)) [tmdbid-\(.id)]" end)')" \
+                || { echo "TMDB request failed (token?)"; exit 1; }
+              if [ -n "$results" ]; then
+                pick="$(fzf --height=15 --reverse --prompt="Movie> " \
+                          --header="Enter = use this   Esc = search with other words" <<<"$results" || true)"
+              else
+                echo "No matches."
+              fi
+              if [ -z "$pick" ]; then
+                read -rp "Search TMDB for (add the year at the end if you know it): " query
+                [ -n "$query" ] || exit 1
+              fi
+            done
+            # safe file name: "Star Wars: A New Hope" -> "Star Wars - A New Hope"
+            name="$(sed -e 's#: # - #g' -e 's#[/\\:*?"<>|]##g' <<<"$pick")"
+          }
+
+          if [ $# -gt 0 ]; then
+            # words given: TMDB first, disc afterwards
+            query="$*"
+            lookup
+            if [ -n "$lookup_only" ]; then
+              echo "$name"
+              exit 0
+            fi
+            scan_disc
+          else
+            # no words: guess from the disc label, DUNE_2021_DISC1_WS -> "dune 2021"
+            scan_disc
+            query="$(tr '_.' '  ' <<<"$disc_name" | tr '[:upper:]' '[:lower:]' \
+              | sed -E 's/\b(disc|disk|d)[ ]?[0-9]+\b//g; s/\b(ws|fs|16x9|4x3|pal|ntsc|r[0-9]|dvd|bluray|bd|se|ce|widescreen|fullscreen|special edition)\b//g; s/ +/ /g; s/^ //; s/ $//')"
+            echo "Disc label: $disc_name"
+            lookup
+          fi
+
           mkdir -p "$staging"
           mkdir -p "$library" || { echo "Library $library not reachable (NFS down?)"; exit 1; }
+          dest_dir="$library/$name"
+          dest="$dest_dir/$name.mkv"
+          [ ! -e "$dest" ] || { echo "Already in the library: $dest"; exit 1; }
 
-          # 1. scan the disc
-          echo "Scanning disc (takes ~30 s)..."
-          info="$(makemkvcon -r --cache=1 info disc:0 2>/dev/null || true)"
-          disc_name="$(grep '^CINFO:2,0,' <<<"$info" | sed -E 's/^CINFO:2,0,"(.*)"$/\1/' || true)"
-          [ -n "$disc_name" ] || { echo "No readable disc in the drive."; exit 1; }
-
-          # titles with duration: "<id> <seconds> <h:mm:ss>"
-          titles="$(grep -E '^TINFO:[0-9]+,9,0,' <<<"$info" \
-            | sed -E 's/^TINFO:([0-9]+),9,0,"(([0-9]+):([0-9]+):([0-9]+))"$/\1 \3 \4 \5 \2/' \
-            | awk '{ print $1, $2*3600 + $3*60 + $4, $5 }' || true)"
-          echo "Disc: $disc_name"
-          echo "Titles of 20 min or more:"
+          echo "Movie: $name"
+          echo "Titles of 20 min or more on the disc:"
           awk '$2 >= 1200 { printf "  title %s  %s\n", $1, $3 }' <<<"$titles"
           if [ -z "$title_id" ]; then
             title_id="$(sort -k2,2nr <<<"$titles" | head -1 | cut -d' ' -f1)"
           fi
           echo "Will rip title $title_id (use -t N for another)."
-
-          # 2. find the movie on TMDB
-          if [ $# -gt 0 ]; then
-            query="$*"
-          else
-            # DUNE_2021_DISC1_WS -> "dune 2021"
-            query="$(tr '_.' '  ' <<<"$disc_name" | tr '[:upper:]' '[:lower:]' \
-              | sed -E 's/\b(disc|disk|d)[ ]?[0-9]+\b//g; s/\b(ws|fs|16x9|4x3|pal|ntsc|r[0-9]|dvd|bluray|bd|se|ce|widescreen|fullscreen|special edition)\b//g; s/ +/ /g; s/^ //; s/ $//')"
-          fi
-
-          pick=""
-          while [ -z "$pick" ]; do
-            year=""
-            if [[ "$query" =~ ^(.*)\ ((19|20)[0-9]{2})$ ]]; then
-              query="''${BASH_REMATCH[1]}"; year="''${BASH_REMATCH[2]}"
-            fi
-            echo "Searching TMDB for: $query''${year:+ ($year)}"
-            results="$(curl -fsSG https://api.themoviedb.org/3/search/movie \
-                -H "Authorization: Bearer $token" \
-                --data-urlencode "query=$query" \
-                ''${year:+--data-urlencode "year=$year"} \
-              | jq -r '.results[:10][]
-                  | ((.release_date // "")[0:4]) as $y
-                  | (if $y == "" then "\(.title) [tmdbid-\(.id)]"
-                     else "\(.title) (\($y)) [tmdbid-\(.id)]" end)')" \
-              || { echo "TMDB request failed (token?)"; exit 1; }
-            if [ -n "$results" ]; then
-              pick="$(fzf --height=15 --reverse --prompt="Movie> " \
-                        --header="Enter = use this   Esc = search with other words" <<<"$results" || true)"
-            else
-              echo "No matches."
-            fi
-            if [ -z "$pick" ]; then
-              read -rp "Search TMDB for (add the year at the end if you know it): " query
-              [ -n "$query" ] || exit 1
-            fi
-          done
-
-          # make it a safe file name: "Star Wars: A New Hope" -> "Star Wars - A New Hope"
-          name="$(sed -e 's#: # - #g' -e 's#[/\\:*?"<>|]##g' <<<"$pick")"
-          dest_dir="$library/$name"
-          dest="$dest_dir/$name.mkv"
-          [ ! -e "$dest" ] || { echo "Already in the library: $dest"; exit 1; }
 
           # 3. rip
           work="$(mktemp -d "$staging/rip.XXXXXX")"
