@@ -22,6 +22,7 @@
       syncthing
       idle
       myrepos
+      tailscale
 #      nixvim
     ];
   };

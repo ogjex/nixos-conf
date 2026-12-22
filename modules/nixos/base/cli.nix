@@ -8,10 +8,6 @@
         wget
         curl
         git
-        nmap
-        net-tools
-        netcat
-        iperf3
         sops
         age
         ssh-to-age
@@ -27,7 +23,9 @@
         fastfetch
         starship
         zsh
+        unzip
         yq
+        jq
       ];
 
       programs.zoxide.enable = true;

@@ -11,6 +11,11 @@ in
         enable = true;
         polkitPolicyOwners = [ user ];
       };
+      programs.wireshark = {
+        enable = true;
+        package = pkgs.wireshark;   # GUI; the default is the CLI-only tshark
+      };
+      users.users.${user}.extraGroups = [ "wireshark" ];
 
       environment.systemPackages = with pkgs; [
         signal-desktop

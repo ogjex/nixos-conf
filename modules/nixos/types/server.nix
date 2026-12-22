@@ -17,7 +17,7 @@
         allowedTCPPorts = [ 22 ];
       };
       services.fail2ban.enable = true;
-
+      my.tailscale.authKeyFromSops = true;
       # Servers reboot themselves into new kernels at night.
       system.autoUpgrade = {
         allowReboot = true;
