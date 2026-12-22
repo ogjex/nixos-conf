@@ -7,7 +7,9 @@ in
     { pkgs, ... }:
     {
       environment.systemPackages = with pkgs; [
+        betterleaks
         git-crypt
+        git-commit
         gnupg
         gcc
         cmake
