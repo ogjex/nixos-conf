@@ -175,6 +175,7 @@ in
           mkvtoolnix
           mediainfo
           rip-movie
+          usbutils
         ];
 
         fileSystems = lib.mkIf (cfg.nfsExport != null) {
