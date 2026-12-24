@@ -23,21 +23,25 @@ in
       rip-movie = pkgs.writeShellApplication {
         name = "rip-movie";
         runtimeInputs = with pkgs; [
-          makemkv curl jq fzf rsync util-linux coreutils gnused gnugrep gawk findutils
+          makemkv mkvtoolnix curl jq fzf rsync util-linux coreutils gnused gnugrep gawk findutils
         ];
         text = ''
           usage() {
-            echo "usage: rip-movie [-t TITLE_ID] [-l] [search words...]"
+            echo "usage: rip-movie [-t TITLE_ID] [-a LANGS] [-l] [search words...]"
             echo "  no words : guess the name from the disc label"
             echo "  words    : look up TMDB first, then scan and rip the disc"
             echo "  -l       : lookup only, print the Jellyfin folder name (no disc needed)"
             echo "  -t N     : rip title N instead of the longest"
+            echo "  -a LANGS : keep only these audio/subtitle languages, first one is the default,"
+            echo "             e.g. -a dan,eng  or  -a eng  (ISO codes: dan, eng, swe, nor, deu, fra...)"
           }
           title_id=""
           lookup_only=""
-          while getopts "t:lh" opt; do
+          langs=""
+          while getopts "t:a:lh" opt; do
             case "$opt" in
               t) title_id="$OPTARG" ;;
+              a) langs="$(tr -d ' ' <<<"$OPTARG" | tr '[:upper:]' '[:lower:]')" ;;
               l) lookup_only=1 ;;
               *) usage; exit 0 ;;
             esac
@@ -153,9 +157,44 @@ in
           # 3. rip
           work="$(mktemp -d "$staging/rip.XXXXXX")"
           echo "Ripping title $title_id -> $work"
-          makemkvcon --noscan mkv disc:0 "$title_id" "$work"
+          if [ -n "$langs" ]; then
+            # makemkvcon has no command-line option for track selection; it reads
+            # app_DefaultSelectionString from ~/.MakeMKV/settings.conf. Use a temporary
+            # HOME with a copy of your settings plus a selection rule for these languages:
+            # keep video + tracks in LANGS (and tracks with no language), first language first.
+            IFS=, read -ra lang_list <<<"$langs"
+            rule="-sel:all,+sel:(''${langs//,/|}|nolang),-sel:mvcvideo,=100:all"
+            weight=$(( 10 * ''${#lang_list[@]} ))
+            for l in "''${lang_list[@]}"; do
+              rule="$rule,-$weight:$l"; weight=$(( weight - 10 ))
+            done
+            mk_home="$work/.home"
+            mkdir -p "$mk_home/.MakeMKV"
+            grep -v '^app_DefaultSelectionString' "$HOME/.MakeMKV/settings.conf" 2>/dev/null \
+              > "$mk_home/.MakeMKV/settings.conf" || true
+            echo "app_DefaultSelectionString = \"$rule\"" >> "$mk_home/.MakeMKV/settings.conf"
+            echo "Keeping languages: $langs"
+            HOME="$mk_home" makemkvcon --noscan mkv disc:0 "$title_id" "$work"
+          else
+            makemkvcon --noscan mkv disc:0 "$title_id" "$work"
+          fi
           src="$(find "$work" -maxdepth 1 -name '*.mkv' -printf '%s %p\n' | sort -nr | head -1 | cut -d' ' -f2-)"
           [ -n "$src" ] || { echo "MakeMKV produced no file; leaving $work for inspection."; exit 1; }
+
+          if [ -n "$langs" ]; then
+            # mark the first audio track (= first language) as default, the others not
+            n_audio="$(mkvmerge -J "$src" | jq '[.tracks[] | select(.type == "audio")] | length')"
+            if [ "$n_audio" -gt 0 ]; then
+              edits=()
+              for i in $(seq 1 "$n_audio"); do
+                edits+=(--edit "track:a$i" --set "flag-default=$([ "$i" -eq 1 ] && echo 1 || echo 0)")
+              done
+              mkvpropedit -q "$src" "''${edits[@]}"
+            fi
+            echo "Audio tracks:"
+            mkvmerge -J "$src" | jq -r '.tracks[] | select(.type == "audio")
+              | "  \(.properties.language // "und")  \(.codec)  \(.properties.audio_channels // "?")ch\(if .properties.default_track then "  (default)" else "" end)"'
+          fi
 
           # 4. file it
           mkdir -p "$dest_dir"
