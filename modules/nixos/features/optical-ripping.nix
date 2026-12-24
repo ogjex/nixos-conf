@@ -59,13 +59,19 @@ in
             local attempt
             titles=""
             for attempt in 1 2 3 4 5 6; do
-              echo "Scanning disc (attempt $attempt, takes ~30 s)..."
-              info="$(makemkvcon -r --cache=1 info disc:0 2>/dev/null || true)"
+              echo "Scanning disc (attempt $attempt, max 3 min)..."
+              # A drive that stops responding can make makemkvcon hang forever,
+              # so give each scan at most 3 minutes (then SIGKILL 10 s later).
+              info="$(timeout -k 10 180 makemkvcon -r --cache=1 info disc:0 2>/dev/null || true)"
               titles="$(grep -E '^TINFO:[0-9]+,9,0,' <<<"$info" \
                 | sed -E 's/^TINFO:([0-9]+),9,0,"(([0-9]+):([0-9]+):([0-9]+))"$/\1 \3 \4 \5 \2/' \
                 | awk '{ print $1, $2*3600 + $3*60 + $4, $5 }' || true)"
               [ -z "$titles" ] || break
-              echo "  disc not readable yet, waiting 10 s..."
+              if [ -z "$info" ]; then
+                echo "  no answer from the drive (scan timed out?), waiting 10 s..."
+              else
+                echo "  disc not readable yet, waiting 10 s..."
+              fi
               sleep 10
             done
             if [ -z "$titles" ]; then
