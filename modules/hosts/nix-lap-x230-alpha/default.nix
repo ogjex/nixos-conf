@@ -6,6 +6,7 @@
       luks-lvm
       laptop
       host-nix-lap-x230-alpha-hardware
+      wireguard-mgmt
     ];
 
     base.hibernation.device = "/dev/disk/by-label/NIXOS_SWAP";

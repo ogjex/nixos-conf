@@ -6,6 +6,7 @@
       laptop
       disk-workstation
       host-nix-lap-hp-alpha-hardware
+      wireguard-mgmt
     ];
 
     my.disk = {
