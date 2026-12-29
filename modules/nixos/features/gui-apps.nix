@@ -36,7 +36,6 @@ in
         ntfs3g
         gparted
         parted
-        fdisk
         gdisk
         swayimg
       ];
