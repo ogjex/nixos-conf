@@ -34,6 +34,10 @@ in
         highlight
         dislocker
         ntfs3g
+        gparted
+        parted
+        fdisk
+        gdisk
         swayimg
       ];
       xdg.mime.defaultApplications = {
