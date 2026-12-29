@@ -36,7 +36,7 @@ in
         ntfs3g
         gparted
         parted
-        gdisk
+        gptfdisk
         swayimg
       ];
       xdg.mime.defaultApplications = {
