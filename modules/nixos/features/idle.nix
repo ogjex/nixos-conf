@@ -108,9 +108,11 @@ in
           wantedBy = [ "graphical-session.target" ];
           partOf = [ "graphical-session.target" ];
           after = [ "graphical-session.target" ];
+          unitConfig.StartLimitIntervalSec = 0; # never give up, this is what locks the screen
           serviceConfig = {
             ExecStart = lib.getExe mango-idle;
-            Restart = "on-failure";
+            Restart = "always";                 # it exits cleanly when mango quits
+            RestartSec = 3;
           };
         };
       };
