@@ -10,10 +10,10 @@
     ];
 
     my.disk = {
-      device = "/dev/nvme0n1"; # check with lsblk in the installer
+      device = "/dev/sda"; # check with lsblk in the installer
       # disk < 512 GB? then:
-      # rootSize = "80G";
-      # swapSize = "16G";    # = installed RAM
+      rootSize = "79G";
+      swapSize = "16G";    # = installed RAM
     };
 
     system.stateVersion = "26.11";
