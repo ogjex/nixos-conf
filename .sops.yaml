@@ -8,7 +8,7 @@ keys:
   - &admin_jex age1qy6zrre3mjmc8uep9zwh4jfftfvwe73zf287k8ekxd8q2wrkn4es3mtd9j
   - &host_nix-desk-alpha age1sq5kdsfk98epktq4wgp2t6a2ettuqflmkqmer5t02w4p94qhn9xskd0rfz
   - &host_nix-lap-x230-alpha age1glj8hvaakl5zm7zstlyqkg96tlqzmqg6ghqn7cg57cwc04y4mpksldecev
-  - &host_nix-lap-hp-alpha age1t40ycp0y0ug2ldjqcj9r8z3jqh7flu3krvlavxq0u334mrn99u4qj9ffq2
+  - &host_nix-lap-hp-alpha age1ephypjx44295f8chj9uunewlf23rwxcapz50lexk9rhkp4jzrceqtuc2uk
 
 creation_rules:
   # every machine
