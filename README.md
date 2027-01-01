@@ -12,8 +12,8 @@ The repo uses the **dendritic pattern**. Every `.nix` file under `modules/` is a
 - a **host** imports one type and its own hardware aspect, and that's all
 
 Secrets (passwords, keys, IPs, Wi-Fi, internal repo lists) are encrypted with
-[sops-nix](https://github.com/Mic92/sops-nix). Each machine decrypts them with its own SSH
-host key, at boot.
+[sops-nix](https://github.com/Mic92/sops-nix). Each machine decrypts them with its own
+post-quantum age key, at boot.
 
 ---
 
@@ -115,7 +115,7 @@ If you fork this repo, here's what to keep and what to replace.
 | file(s)                                   | what it gives you                                              |
 |-------------------------------------------|----------------------------------------------------------------|
 | `flake.nix`, `modules/flake/*`            | dendritic setup, host builder, `meta` option, devshell        |
-| `modules/nixos/secrets/sops.nix`          | sops-nix with SSH-host-key decryption, `my.secrets.{common,workstations,servers,host}` |
+| `modules/nixos/secrets/sops.nix`          | sops-nix with a post-quantum age key per host, `my.secrets.{common,workstations,servers,host}` |
 | `base/nix.nix`, `boot.nix`, `maintenance.nix` | flakes, GC, store optimisation, boot entry limit, journald cap, smartd, fstrim |
 | `base/users.nix`, `base/ssh.nix`, `base/git.nix` | declarative users with sops passwords, key-only sshd, git identity from sops |
 | `types/*`                                 | the laptop/desktop/server split                               |
@@ -258,7 +258,10 @@ system-wide DNS.
 
 ## Secrets
 
-Each machine decrypts with an age key derived from its `/etc/ssh/ssh_host_ed25519_key`.
+Each machine decrypts with its own post-quantum age key, `/var/lib/sops-nix/key.txt`
+(public half: `key.pub` next to it). All recipients in `.sops.yaml` start with `age1pq1`;
+one classic `age1…` key on a file undoes the protection. `scripts/sops-pq.sh check` tells.
+
 You edit secrets with your **admin** age key (`~/.config/sops/age/keys.txt`), which lives
 **only on the desktop** and in the password manager.
 
@@ -280,8 +283,8 @@ Rules of thumb:
   must print nothing.
 - **A missing key breaks that host's build.** The error says
   `the key '…' cannot be found`; this usually means wrong indentation.
-- **Back these up in the password manager:** every host's SSH host key and the admin
-  age key. With them, a machine can be reinstalled without touching `.sops.yaml`.
+- **Back these up in the password manager:** every host's `/var/lib/sops-nix/key.txt` and the
+  admin age key. With them, a machine can be reinstalled without touching `.sops.yaml`.
 
 ## SSH keys and the password manager
 
@@ -303,9 +306,8 @@ as an **SSH Key item in 1Password**, served by 1Password's SSH agent.
   over HTTPS and then switches its remote to SSH. `mr` clones your repos only once the
   password manager's agent socket appears (1Password started, SSH agent on), and
   1Password asks you to approve.
-- **Host keys** (`/etc/ssh/ssh_host_ed25519_key`) are something else: they only decrypt
-  sops secrets. Keep a copy of each in 1Password as a secure note, not as an SSH Key
-  item, so the agent never offers them.
+- **Host keys** (`/etc/ssh/ssh_host_ed25519_key`) are something else: they only identify
+  the machine to SSH clients. NixOS makes one by itself; no backup needed.
 
 ## Adding a new machine
 
@@ -313,7 +315,7 @@ One command from the desktop turns a blank (or old) computer into a finished mac
 encrypted disk, desktop, dotfiles, Wi-Fi and passwords included.
 
 - **disko** partitions and formats the disk from the host's config
-- **nixos-anywhere** logs in to the installer over SSH, runs disko, copies the host key
+- **nixos-anywhere** logs in to the installer over SSH, runs disko, copies the machine key
   over and installs
 
 The example is a laptop, `nix-lap-new`. For a desktop, use `desktop` as its type; for
@@ -436,23 +438,22 @@ as a flake-parts module. `hardware.nix` imports it instead.
 
 ### 2. Keys and secrets
 
-**Host key**, laid out the way nixos-anywhere copies it. Run `ssh-keygen` only **once**:
-every run makes a different key.
+**Machine key** (age, post-quantum), laid out the way nixos-anywhere copies it:
 
 ```bash
-d=$(mktemp -d); chmod 755 "$d"; install -d -m 755 "$d/etc/ssh"
-ssh-keygen -t ed25519 -N "" -C "root@$h" -f "$d/etc/ssh/ssh_host_ed25519_key"
-ssh-to-age < "$d/etc/ssh/ssh_host_ed25519_key.pub"
+d=$(mktemp -d); chmod 755 "$d"; install -d -m 755 "$d/var" "$d/var/lib" "$d/var/lib/sops-nix"
+age-keygen -pq -o "$d/var/lib/sops-nix/key.txt"
+age-keygen -y "$d/var/lib/sops-nix/key.txt"
 ```
 
-Put the `age1…` line in `.sops.yaml` as `&host_nix-lap-new`, and add the host to the rules
-(row 4 in the table). Save **both** host-key files in 1Password, as a secure note:
+Put the (very long) `age1pq1…` line in `.sops.yaml` as `&host_nix-lap-new`, and add the
+host to the rules (row 4 in the table). Save the file in 1Password, as a secure note:
 
 ```bash
-cat "$d"/etc/ssh/ssh_host_ed25519_key "$d"/etc/ssh/ssh_host_ed25519_key.pub
+cat "$d/var/lib/sops-nix/key.txt"
 ```
 
-Only copy the host key into `$d`. Everything in that folder ends up on the new machine.
+Only copy this key into `$d`. Everything in that folder ends up on the new machine.
 
 **User key:** in 1Password, New Item → SSH Key → Generate, named after the machine. Add
 its public key on GitHub and in Forgejo, and use it below.
@@ -505,7 +506,7 @@ nix eval .#nixosConfigurations.$h.config.disko.devices.disk.main.device         
 nix eval .#nixosConfigurations.$h.config.system.build.toplevel.drvPath             # evaluates?
 
 # can the new host read its secrets? every file must say 1
-a=$(ssh-keygen -y -f "$d/etc/ssh/ssh_host_ed25519_key" | ssh-to-age)
+a=$(age-keygen -y "$d/var/lib/sops-nix/key.txt")
 grep -c "$a" .sops.yaml secrets/common.yaml secrets/workstations.yaml secrets/hosts/$h.yaml
 grep -L '^sops:' secrets/*.yaml secrets/hosts/*.yaml                               # must print nothing
 ```
@@ -526,8 +527,8 @@ nix run github:nix-community/nixos-anywhere -- \
 ```
 
 This **erases the disk**, partitions it, writes the hardware config into the repo, copies
-the host key and installs. The machine then reboots by itself; pull out the USB stick.
-Errors about `sops` or `secrets` at the end mean the host key doesn't match step 4.
+the machine key and installs. The machine then reboots by itself; pull out the USB stick.
+Errors about `sops` or `secrets` at the end mean the machine key doesn't match step 4.
 
 ### 6. After the first boot
 
@@ -542,10 +543,10 @@ systemctl --failed; systemctl --user --failed # nothing listed
 **mango complains about a missing config?** On the very first login it can start before
 chezmoi has fetched the dotfiles. Reload with Super+R, or log out and in.
 
-*Desktop,* only once that works, and with the host key saved in 1Password:
+*Desktop,* only once that works, and with the machine key saved in 1Password:
 
 ```bash
-shred -u /tmp/disk.key "$d"/etc/ssh/*; rm -rf "$d"
+shred -u /tmp/disk.key "$d/var/lib/sops-nix/key.txt"; rm -rf "$d"
 git add -A && git commit -m "Add $h" && git push
 ```
 
@@ -561,13 +562,13 @@ Push soon: auto-upgrade builds from GitHub. Then:
 
 ### Reinstalling a machine that's already here
 
-Same steps, minus the ones that are done: skip 1, and in 2 only the host key matters.
+Same steps, minus the ones that are done: skip 1, and in 2 only the machine key matters.
 
-- **Host key in 1Password:** put both files in `$d/etc/ssh/` and run
-  `chmod 600 "$d/etc/ssh/ssh_host_ed25519_key"`. Nothing changes in `.sops.yaml`.
-- **Host key lost:** make a new one as in step 2, then swap it in:
+- **Machine key in 1Password:** put it in `$d/var/lib/sops-nix/key.txt` and run
+  `chmod 600` on it. Nothing changes in `.sops.yaml`.
+- **Machine key lost:** make a new one as in step 2, then swap it in:
   ```bash
-  new=$(ssh-to-age < "$d/etc/ssh/ssh_host_ed25519_key.pub")
+  new=$(age-keygen -y "$d/var/lib/sops-nix/key.txt")
   sed -i "s/\(&host_$h \).*/\1$new/" .sops.yaml
   for s in secrets/common.yaml secrets/workstations.yaml secrets/hosts/$h.yaml; do
     sops updatekeys -y $s
@@ -616,7 +617,7 @@ The older route, used for nix-desk-alpha and nix-lap-x230-alpha. Partition with 
 using exactly the labels `NIXOS_LUKS`, `NIXOS_BOOT`, `NIXOS_ROOT`, `NIXOS_HOME`, `NIXOS_SWAP`
 and VG `lvmroot`. Import `luks-lvm` instead of `disk-workstation`, and put the full
 `nixos-generate-config --root /mnt --show-hardware-config` output (minus the LUKS lines)
-into `hardware.nix`. Restore the host key to `/mnt/etc/ssh/`, then run:
+into `hardware.nix`. Restore the machine key to `/mnt/var/lib/sops-nix/key.txt`, then run:
 
 ```bash
 export NIX_CONFIG="experimental-features = nix-command flakes"
@@ -720,14 +721,14 @@ Only needed once, when starting from scratch.
 
 ```bash
 nix develop
-mkdir -p ~/.config/sops/age && age-keygen -o ~/.config/sops/age/keys.txt
+mkdir -p ~/.config/sops/age && age-keygen -pq -o ~/.config/sops/age/keys.txt
 age-keygen -y ~/.config/sops/age/keys.txt          # -> .sops.yaml as &admin_<you>
 ```
 
 1. Replace everything in [Personal to this setup](#personal-vs-reusable): at minimum
    `meta.nix`, `.sops.yaml`, `locale.nix`, `dotfiles.nix`, `syncthing.nix`, the hosts, and
    the `secrets/` files (delete the encrypted ones; they're unreadable to you).
-2. For each machine, add its host key to `.sops.yaml` (as in [Adding a new
+2. For each machine, add its age key to `.sops.yaml` (as in [Adding a new
    machine](#adding-a-new-machine)).
 3. Create the shared files from the templates:
    ```bash
@@ -746,8 +747,8 @@ age-keygen -y ~/.config/sops/age/keys.txt          # -> .sops.yaml as &admin_<yo
   `users/jex/hashedPassword` (common) or `users/root/hashedPassword` (host file), there's
   no working password. Test with `nixos-rebuild test` and a login on Ctrl+Alt+F3 before
   `switch`.
-- **Fresh installs need the host key before first boot:** `--extra-files` with
-  nixos-anywhere, or `/mnt/etc/ssh` by hand. Otherwise NixOS generates a new key and
+- **Fresh installs need the machine key before first boot:** `--extra-files` with
+  nixos-anywhere, or `/mnt/var/lib/sops-nix` by hand. Otherwise NixOS generates a new key and
   nothing decrypts.
 - **Generated files must be in git before building:** a new `_hardware-configuration.nix`
   that isn't `git add`ed is invisible to the flake, and the install silently lacks it.

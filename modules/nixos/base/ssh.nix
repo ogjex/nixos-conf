@@ -1,5 +1,4 @@
-# sshd on every machine. Its ed25519 host key doubles as the sops age identity,
-# so it must exist before sops can decrypt anything (see README: bootstrap).
+# sshd on every machine. The host key only identifies the machine; sops uses its own key.
 # Authorized keys come from sops so the key list is not published.
 { config, ... }:
 let

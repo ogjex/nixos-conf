@@ -33,7 +33,7 @@ in
       systemd.user.services.chezmoi-bootstrap = {
         description = "Initial chezmoi apply";
         wantedBy = [ "default.target" ];
-        path = with pkgs; [ chezmoi git openssh ];
+        path = with pkgs; [ chezmoi git openssh age ]; # age: chezmoi's built-in one can't do post-quantum
         unitConfig = {
           ConditionUser = user;
           ConditionPathExists = "!%h/.local/share/chezmoi";
