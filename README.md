@@ -27,7 +27,9 @@ host key, at boot.
 6. [Network, firewall and DNS](#network-firewall-and-dns)
 7. [Secrets](#secrets)
 8. [SSH keys and the password manager](#ssh-keys-and-the-password-manager)
-9. [Adding a new machine](#adding-a-new-machine) (disko + nixos-anywhere, by hand, [servers](#servers))
+9. [Adding a new machine](#adding-a-new-machine)
+   ([reinstalling](#reinstalling-a-machine-thats-already-here), [WireGuard](#wireguard-to-the-management-vlan),
+   [by hand](#without-disko-by-hand), [servers](#servers))
 10. [Syncthing: machines and folders](#syncthing-machines-and-folders)
 11. [First-time setup (fork / new admin)](#first-time-setup-fork--new-admin)
 12. [Gotchas](#gotchas)
@@ -74,7 +76,7 @@ host nix-lap-hp-alpha
  └─ laptop ──────────── wifi, tlp, battery, hibernation (1 h), idle (10 min + lock)
      └─ workstation ─── base, dotfiles, dark-mode, desktop-mango, plymouth, audio, fonts,
                         gui-apps, notifications, dev-tools, containers, k8s-tools,
-                        ssh-client, syncthing, idle, myrepos
+                        ssh-client, syncthing, idle, myrepos, tailscale
          └─ base ────── nix, boot, locale, users, ssh, git, cli, maintenance, sops
 ```
 
@@ -117,7 +119,7 @@ If you fork this repo, here's what to keep and what to replace.
 | `base/nix.nix`, `boot.nix`, `maintenance.nix` | flakes, GC, store optimisation, boot entry limit, journald cap, smartd, fstrim |
 | `base/users.nix`, `base/ssh.nix`, `base/git.nix` | declarative users with sops passwords, key-only sshd, git identity from sops |
 | `types/*`                                 | the laptop/desktop/server split                               |
-| `features/hibernation.nix`, `tlp.nix`, `battery.nix`, `notifications.nix`, `luks-lvm.nix`, `static-network.nix`, `tailscale.nix`, `idle.nix`, `myrepos.nix` | generic; `idle.nix` assumes a wlroots compositor, `luks-lvm.nix` assumes the disk labels below |
+| `features/hibernation.nix`, `tlp.nix`, `battery.nix`, `notifications.nix`, `luks-lvm.nix`, `static-network.nix`, `tailscale.nix`, `idle.nix`, `myrepos.nix`, `wireguard-mgmt.nix` | generic; `idle.nix` assumes a wlroots compositor, `luks-lvm.nix` assumes the disk labels below |
 | `modules/nixos/disko/*`                   | disk layouts for one-command installs; sizes set per host     |
 | `features/wifi.nix`, `ssh-client.nix`, `syncthing.nix` | reusable patterns; the network names, LAN hosts, device IDs and folders inside are personal |
 | `secrets/_examples/*`                     | templates for every secret file                               |
@@ -265,7 +267,7 @@ You edit secrets with your **admin** age key (`~/.config/sops/age/keys.txt`), wh
 | `common.yaml`            | admin + every host           | `users/jex/hashedPassword`, `git/name`, `git/email`, `ssh/authorizedKeys` |
 | `workstations.yaml`      | admin + laptops/desktops     | `wifi/*`, `lan/<host>_ip`, `syncthing/guiPassword`, `chezmoi/ageKey`     |
 | `servers.yaml`           | admin + servers              | `tailscale/authKey`                                                      |
-| `hosts/<host>.yaml`      | admin + that host            | `users/root/hashedPassword`, `ssh/id_ed25519_pub` (public only), `syncthing/cert`, `syncthing/key` (workstations); `net/*` (servers) |
+| `hosts/<host>.yaml`      | admin + that host            | `users/root/hashedPassword`, `ssh/id_ed25519_pub` (public only), `syncthing/cert`, `syncthing/key`, optionally `wireguard/*` (workstations); `net/*` (servers) |
 
 Templates showing the exact shape of each file are in `secrets/_examples/`.
 
@@ -307,18 +309,38 @@ as an **SSH Key item in 1Password**, served by 1Password's SSH agent.
 
 ## Adding a new machine
 
-New machines are installed with **disko + nixos-anywhere**, in one command from the
-desktop. disko partitions and formats the disk from the host's config, and nixos-anywhere
-copies the host key over and installs. The example is a laptop `nix-lap-new`; for a
-desktop use `desktop` as its type, and for servers see [Servers](#servers).
+One command from the desktop turns a blank (or old) computer into a finished machine:
+encrypted disk, desktop, dotfiles, Wi-Fi and passwords included.
 
-### Files to change
+- **disko** partitions and formats the disk from the host's config
+- **nixos-anywhere** logs in to the installer over SSH, runs disko, copies the host key
+  over and installs
+
+The example is a laptop, `nix-lap-new`. For a desktop, use `desktop` as its type; for
+servers, see [Servers](#servers). Installing a machine that's already in the repo? See
+[Reinstalling](#reinstalling-a-machine-thats-already-here).
+
+**Where to run things:** everything below runs on the **desktop** (it has the admin key),
+except the few commands marked *new machine*. Use **one terminal window** throughout:
+`$h`, `$f` and `$d` are only remembered there.
+
+```
+0. back up the old system   (if there is one)
+1. host files               what the machine is
+2. keys and secrets         so it can decrypt its passwords at first boot
+3. boot the installer       new machine: IP, disk name, RAM
+4. check                    right disk, right key, evaluates
+5. install                  one command, erases the disk
+6. after the first boot     clean up, commit, 1Password, WireGuard
+```
+
+### Files involved
 
 | # | file                                              | change                                                                 |
 |---|---------------------------------------------------|------------------------------------------------------------------------|
 | 1 | `modules/hosts/nix-lap-new/default.nix`           | new: type, `disk-workstation`, `my.disk.*`, `system.stateVersion`       |
 | 2 | `modules/hosts/nix-lap-new/hardware.nix`          | new: small wrapper that imports `_hardware-configuration.nix`           |
-| 3 | `modules/hosts/nix-lap-new/_hardware-configuration.nix` | generated from the installer (step 3 of the install)              |
+| 3 | `modules/hosts/nix-lap-new/_hardware-configuration.nix` | new: `{ }` for now, nixos-anywhere fills it in                   |
 | 4 | `.sops.yaml`                                      | add `&host_nix-lap-new`, add it to the `common` and `workstations` rules, add a `hosts/nix-lap-new` rule |
 | 5 | `secrets/hosts/nix-lap-new.yaml`                  | new, from `_examples/hosts/workstation-host.yaml`                       |
 | 6 | `secrets/common.yaml`                             | add the machine's public SSH key to `ssh/authorizedKeys`               |
@@ -328,7 +350,46 @@ desktop use `desktop` as its type, and for servers see [Servers](#servers).
 The attribute name in `configurations.nixos.<name>` **is** the hostname, and it must
 match the secrets filename `secrets/hosts/<name>.yaml`.
 
-### Host files
+### 0. Back up the old system
+
+The install erases the **whole disk**. If the machine is in use today, save first:
+
+- `/home`: documents, git repos with unpushed work, SSH/GPG keys that aren't in 1Password
+- containers, see below
+
+**Docker** (on the old system). Dump databases while they're running, then stop
+everything before copying files:
+
+```bash
+mkdir -p ~/backup
+docker inspect $(docker ps -aq) > ~/backup/containers.json      # may contain passwords
+# where does each container really keep its data?
+docker inspect -f '{{.Name}}  {{range .Mounts}}{{.Source}} {{end}}' $(docker ps -aq)
+
+for c in $(docker ps --format '{{.Names}}'); do                 # every running Postgres
+  docker exec "$c" sh -c 'command -v pg_dumpall' >/dev/null 2>&1 || continue
+  docker exec "$c" sh -c 'pg_dumpall -U "${POSTGRES_USER:-postgres}"' > ~/backup/$c.sql \
+    && echo "$c ok" || echo "$c FAILED"
+done
+tail -qn 3 ~/backup/*.sql | grep complete                       # one line per database
+
+docker stop $(docker ps -q)
+sudo tar czpf ~/backup/opt.tar.gz --numeric-owner /opt          # compose folders, if they're there
+sudo tar czpf ~/backup/volumes.tar.gz --numeric-owner /var/lib/docker/volumes
+sudo chown $USER ~/backup/*
+```
+
+Stopped containers aren't dumped: start their database first if you need the data. Copy
+the folder to another machine and compare `sha256sum *` on both sides before going on.
+
+### 1. Host files
+
+```bash
+cd ~/nixos && git pull
+h=nix-lap-new
+f=modules/hosts/$h/_hardware-configuration.nix
+mkdir -p modules/hosts/$h && echo '{ }' > $f      # placeholder, filled in during the install
+```
 
 ```nix
 # modules/hosts/nix-lap-new/default.nix
@@ -339,17 +400,18 @@ match the secrets filename `secrets/hosts/<name>.yaml`.
       laptop
       disk-workstation
       host-nix-lap-new-hardware
+      # wireguard-mgmt              # step 6: needs its own values in the secrets file first
     ];
 
     my.disk = {
-      device = "/dev/nvme0n1";      # check with lsblk in the installer
+      device = "/dev/nvme0n1";      # the whole disk (sda, not sda1); see step 3
       # disk >= 512 GB: defaults (root 100G, swap 64G)
       # disk <  512 GB:
       # rootSize = "80G";
       # swapSize = "16G";           # = installed RAM, so hibernation fits
     };
 
-    system.stateVersion = "26.11";  # the NixOS release it was FIRST installed with; never change later
+    system.stateVersion = "27.05";  # the NixOS release it was FIRST installed with; never change later
   };
 }
 ```
@@ -370,72 +432,182 @@ match the secrets filename `secrets/hosts/<name>.yaml`.
 ```
 
 The `_` in `_hardware-configuration.nix` keeps import-tree from loading the generated file
-as a flake-parts module. `hardware.nix` imports it once it exists.
+as a flake-parts module. `hardware.nix` imports it instead.
 
-### Keys and secrets (on the desktop)
+### 2. Keys and secrets
+
+**Host key**, laid out the way nixos-anywhere copies it. Run `ssh-keygen` only **once**:
+every run makes a different key.
 
 ```bash
-nix develop
-d=$(mktemp -d); mkdir -p "$d/etc/ssh"
-
-# host key, laid out the way nixos-anywhere copies it (--extra-files "$d")
-ssh-keygen -t ed25519 -N "" -C "root@nix-lap-new" -f "$d/etc/ssh/ssh_host_ed25519_key"
-ssh-to-age < "$d/etc/ssh/ssh_host_ed25519_key.pub"   # -> .sops.yaml as &host_nix-lap-new
-# save both host-key files in 1Password (secure note)
-
-# user key: in 1Password, New Item -> SSH Key -> Generate, name "nix-lap-new";
-# copy its public key (one line) for the steps below
-
-# syncthing identity (prints the Device ID)
-nix-shell -p syncthing --run "syncthing generate --home=$d/st"
-
-# secrets file from the template, then fill it in
-cp secrets/_examples/hosts/workstation-host.yaml secrets/hosts/nix-lap-new.yaml
-sops -e -i secrets/hosts/nix-lap-new.yaml
-sops secrets/hosts/nix-lap-new.yaml          # root hash, ssh/id_ed25519_pub, syncthing cert/key
-sops updatekeys secrets/common.yaml secrets/workstations.yaml   # let the new host read them
-sops secrets/common.yaml                     # add the public key to ssh/authorizedKeys
-sops secrets/workstations.yaml               # add lan/nix-lap-new_ip
-shred -u "$d"/st/*.pem
+d=$(mktemp -d); chmod 755 "$d"; install -d -m 755 "$d/etc/ssh"
+ssh-keygen -t ed25519 -N "" -C "root@$h" -f "$d/etc/ssh/ssh_host_ed25519_key"
+ssh-to-age < "$d/etc/ssh/ssh_host_ed25519_key.pub"
 ```
 
-Add the public key on GitHub and in Forgejo too. Keep `$d` with the host key for the install.
+Put the `age1…` line in `.sops.yaml` as `&host_nix-lap-new`, and add the host to the rules
+(row 4 in the table). Save **both** host-key files in 1Password, as a secure note:
 
-### Install with nixos-anywhere
+```bash
+cat "$d"/etc/ssh/ssh_host_ed25519_key "$d"/etc/ssh/ssh_host_ed25519_key.pub
+```
 
-1. **Boot the NixOS ISO** on the new machine, set a password with `passwd`, and note
-   the IP (`ip -br a`) and the disk name (`lsblk`). Put the disk name in `my.disk.device`.
-2. **Give the installer your SSH key** (from the desktop), so nixos-anywhere can log in
-   with 1Password:
-   ```bash
-   ssh-copy-id -i ~/.ssh/id_ed25519.pub nixos@<ip>
-   ```
-3. **Generate the hardware config.** Add it to git **before** installing, because flakes
-   don't see untracked files:
-   ```bash
-   ssh nixos@<ip> 'sudo nixos-generate-config --no-filesystems --show-hardware-config' \
-     > modules/hosts/nix-lap-new/_hardware-configuration.nix
-   git add -A
-   nix eval .#nixosConfigurations.nix-lap-new.config.system.build.toplevel.drvPath
-   ```
-4. **Install.** This wipes the disk, partitions it, copies the host key and installs:
-   ```bash
-   read -rs pw && printf '%s' "$pw" > /tmp/disk.key; unset pw     # LUKS passphrase
-   nix run github:nix-community/nixos-anywhere -- \
-     --flake .#nix-lap-new --target-host nixos@<ip> \
-     --extra-files "$d" --disk-encryption-keys /tmp/disk.key /tmp/disk.key
-   shred -u /tmp/disk.key "$d"/etc/ssh/*; rm -rf "$d"
-   ```
-   The passphrase file is only used to format the disk. At boot you type the passphrase.
-5. **Commit and push:**
-   ```bash
-   git commit -m "Add nix-lap-new" && git push
-   ```
+Only copy the host key into `$d`. Everything in that folder ends up on the new machine.
 
-After the reboot: unlock the disk, mango starts, chezmoi applies the dotfiles. Start
-1Password and turn on its SSH agent (Settings → Developer); `mr` then clones your repos.
-Clone this repo with `git clone https://github.com/ogjex/nixos-conf ~/nixos`, then
-`git remote set-url --push origin git@github.com:ogjex/nixos-conf.git`.
+**User key:** in 1Password, New Item → SSH Key → Generate, named after the machine. Add
+its public key on GitHub and in Forgejo, and use it below.
+
+**Syncthing identity,** in a folder of its own:
+
+```bash
+st=$(mktemp -d)
+nix-shell -p syncthing --run "syncthing generate --home=$st"     # prints the Device ID
+```
+
+**Secrets file** from the template, then fill it in:
+
+```bash
+cp secrets/_examples/hosts/workstation-host.yaml secrets/hosts/$h.yaml
+sops -e -i secrets/hosts/$h.yaml
+sops secrets/hosts/$h.yaml            # root hash, ssh/id_ed25519_pub, syncthing cert/key
+sops updatekeys -y secrets/common.yaml
+sops updatekeys -y secrets/workstations.yaml
+sops secrets/common.yaml              # add the public key to ssh/authorizedKeys
+sops secrets/workstations.yaml        # add lan/nix-lap-new_ip
+shred -u "$st"/*.pem; rm -rf "$st"
+```
+
+### 3. Boot the installer (*new machine*)
+
+Turn **Secure Boot off** in the BIOS, plug in a network cable, and start the NixOS
+installer from one of these:
+
+| how           | notes                                                                            |
+|---------------|----------------------------------------------------------------------------------|
+| network (PXE) | choose IPv4. A message that flashes by and returns to the boot menu usually means Secure Boot is on, or the DHCP boot file doesn't match UEFI/Legacy |
+| USB stick     | the stick may show up as `sda`, and the internal disk as something else           |
+| the old Linux | no installer needed: nixos-anywhere can start one from a running Linux with SSH, passwordless `sudo` and about 1.5 GB RAM |
+
+```bash
+passwd                                     # temporary password, for step 5
+ip -br a                                   # the IP
+lsblk -o NAME,SIZE,TYPE,MODEL,TRAN         # TYPE "disk"; TRAN "usb" = the stick, not that one
+free -h                                    # RAM = swapSize on small disks
+```
+
+Put the disk, and the sizes if it's under 512 GB, in `my.disk` in `default.nix`.
+
+### 4. Check before you erase anything
+
+```bash
+git add -A                                 # flakes don't see untracked files
+nix eval .#nixosConfigurations.$h.config.disko.devices.disk.main.device            # the right disk?
+nix eval .#nixosConfigurations.$h.config.system.build.toplevel.drvPath             # evaluates?
+
+# can the new host read its secrets? every file must say 1
+a=$(ssh-keygen -y -f "$d/etc/ssh/ssh_host_ed25519_key" | ssh-to-age)
+grep -c "$a" .sops.yaml secrets/common.yaml secrets/workstations.yaml secrets/hosts/$h.yaml
+grep -L '^sops:' secrets/*.yaml secrets/hosts/*.yaml                               # must print nothing
+```
+
+**A `0` means you couldn't log in after the install.** Fix `.sops.yaml` and run
+`sops updatekeys` on that file first.
+
+### 5. Install
+
+```bash
+read -rs pw && printf '%s' "$pw" > /tmp/disk.key; unset pw      # LUKS passphrase, typed at every boot
+ssh-copy-id -f -i ~/.ssh/id_ed25519.pub -o UserKnownHostsFile=/dev/null nixos@<ip>
+
+nix run github:nix-community/nixos-anywhere -- \
+  --flake .#$h --target-host nixos@<ip> \
+  --generate-hardware-config nixos-generate-config $f \
+  --extra-files "$d" --disk-encryption-keys /tmp/disk.key /tmp/disk.key
+```
+
+This **erases the disk**, partitions it, writes the hardware config into the repo, copies
+the host key and installs. The machine then reboots by itself; pull out the USB stick.
+Errors about `sops` or `secrets` at the end mean the host key doesn't match step 4.
+
+### 6. After the first boot
+
+*New machine:* type the disk passphrase, wait for mango, then:
+
+```bash
+sudo ls /run/secrets                          # your password works, secrets are decrypted
+findmnt /home                                 # its own volume
+systemctl --failed; systemctl --user --failed # nothing listed
+```
+
+**mango complains about a missing config?** On the very first login it can start before
+chezmoi has fetched the dotfiles. Reload with Super+R, or log out and in.
+
+*Desktop,* only once that works, and with the host key saved in 1Password:
+
+```bash
+shred -u /tmp/disk.key "$d"/etc/ssh/*; rm -rf "$d"
+git add -A && git commit -m "Add $h" && git push
+```
+
+Push soon: auto-upgrade builds from GitHub. Then:
+
+- **1Password** on the new machine: sign in and turn on its SSH agent (Settings →
+  Developer). `mr` then clones your repos.
+- **This repo:** `git clone https://github.com/ogjex/nixos-conf ~/nixos`, then
+  `git -C ~/nixos remote set-url --push origin git@github.com:ogjex/nixos-conf.git`.
+- **Syncthing:** rebuild the other machines, so they learn the new device.
+- **Tailscale:** `sudo tailscale up --accept-routes`, once.
+- **Management VLAN:** see [WireGuard](#wireguard-to-the-management-vlan).
+
+### Reinstalling a machine that's already here
+
+Same steps, minus the ones that are done: skip 1, and in 2 only the host key matters.
+
+- **Host key in 1Password:** put both files in `$d/etc/ssh/` and run
+  `chmod 600 "$d/etc/ssh/ssh_host_ed25519_key"`. Nothing changes in `.sops.yaml`.
+- **Host key lost:** make a new one as in step 2, then swap it in:
+  ```bash
+  new=$(ssh-to-age < "$d/etc/ssh/ssh_host_ed25519_key.pub")
+  sed -i "s/\(&host_$h \).*/\1$new/" .sops.yaml
+  for s in secrets/common.yaml secrets/workstations.yaml secrets/hosts/$h.yaml; do
+    sops updatekeys -y $s
+  done
+  ```
+
+Set `h`, `f` and `d` as above, and always run the checks in step 4. For a machine that was
+installed by hand, first replace `luks-lvm` with `disk-workstation` + `my.disk`, and
+`hardware.nix` with the wrapper from step 1.
+
+### WireGuard to the management VLAN
+
+`features/wireguard-mgmt.nix` gives a machine two tunnels to the firewall, with the same
+keys. Starting one stops the other, and neither starts by itself:
+
+| tunnel                | when     | calls                                      |
+|-----------------------|----------|--------------------------------------------|
+| `wg-quick-mgmt-home`  | at home  | the firewall's LAN address                 |
+| `wg-quick-mgmt-away`  | elsewhere | the firewall's Tailscale address (Tailscale must be on) |
+
+1. **Key pair,** once per machine: `umask 077; wg genkey | tee /tmp/k | wg pubkey`
+2. **Firewall:** add a peer with that public key, a pre-shared key and the machine's own
+   tunnel IP (`/32`) as Allowed IPs. Leave the endpoint empty.
+3. **Secrets:** `sops secrets/hosts/<host>.yaml`, all seven values, then `shred -u /tmp/k`:
+   ```yaml
+   wireguard:
+     privateKey: …
+     presharedKey: …
+     serverPublicKey: …
+     address: <tunnel IP>/32
+     allowedIPs: <management network>/24
+     endpointHome: <firewall LAN IP>:51820         # one address, no /24
+     endpointAway: <firewall Tailscale IP>:51820
+   ```
+4. **Import** `wireguard-mgmt` in the host's `default.nix`, commit, push, rebuild.
+5. **Test:** `sudo systemctl start wg-quick-mgmt-home && sudo wg show`
+
+No "latest handshake" means it isn't connected, usually because of a wrong key: compare
+`sudo wg show mgmt-home public-key` with the peer in the firewall. Firewall rules for the
+machines behind it only matter once there's a handshake.
 
 ### Without disko (by hand)
 
@@ -579,6 +751,8 @@ age-keygen -y ~/.config/sops/age/keys.txt          # -> .sops.yaml as &admin_<yo
   nothing decrypts.
 - **Generated files must be in git before building:** a new `_hardware-configuration.nix`
   that isn't `git add`ed is invisible to the flake, and the install silently lacks it.
+- **Importing a feature before its secrets exist breaks the build,** e.g. `wireguard-mgmt`
+  without `wireguard:` in the host's file. Add the values first, then the import.
 - **`sops` on a laptop fails** with "failed to get the data key". That's expected: the
   admin key is only on the desktop.
 - **Root-owned `~/.config` or `~/.ssh`** comes from tmpfiles creating parent folders. The
@@ -599,7 +773,7 @@ age-keygen -y ~/.config/sops/age/keys.txt          # -> .sops.yaml as &admin_<yo
 ## Backlog
 
 - [ ] consider Home Manager for the Nix-only parts (chezmoi keeps the rest; never both for one file)
-- [ ] install nix-lap-hp-alpha with nixos-anywhere (first disko install)
+- [ ] WireGuard to the management VLAN on nix-lap-hp-alpha
 - [ ] migrate the Debian VMs / k3s nodes (disk-server)
 - [ ] Forgejo host key in `features/myrepos.nix` (once the firewall lets laptops through)
 - [ ] scheduled `nix flake update` (e.g. GitHub Action) so auto-upgrade pulls security fixes
@@ -609,3 +783,5 @@ age-keygen -y ~/.config/sops/age/keys.txt          # -> .sops.yaml as &admin_<yo
 - [x] 1Password SSH agent for git, one setting for the agent socket
 - [x] disko layouts for workstations and servers
 - [x] battery warnings + hibernate on laptops, notifications
+- [x] nix-lap-hp-alpha installed with disko + nixos-anywhere (2026-12-31)
+- [x] WireGuard to the management VLAN on nix-lap-x230-alpha, at home and away
