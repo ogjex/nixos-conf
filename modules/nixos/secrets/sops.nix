@@ -40,7 +40,7 @@
           generateKey = true;
           # The old way. Becomes [ ] once `scripts/sops-pq.sh add` has run,
           # and before `finish` (don't delete the line: sops-nix defaults to the host key).
-          sshKeyPaths = [ "/etc/ssh/ssh_host_ed25519_key" ];
+          sshKeyPaths = [ ];
         };
         gnupg.sshKeyPaths = [ ];
       };
